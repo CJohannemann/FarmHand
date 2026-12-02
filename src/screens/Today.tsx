@@ -969,6 +969,11 @@ function BuyForm({ onDone, onClose, onQuick, start }: FormProps & {
   const [unit, setUnit] = useState('lb')
   const [cost, setCost] = useState('')
   const [items, setItems] = useState<PurchaseLine[]>(start?.lines ?? [])
+  // Whether the form for a line is open. Typing a purchase in by hand it
+  // always is. Coming from a scanned receipt, the lines are already there,
+  // so it waits behind "+ Add another line" (or a tap on a line to change
+  // it) — open, it read as though the parts on the receipt had become feed.
+  const [composing, setComposing] = useState(!(start?.lines?.length))
   const [receipt, setReceipt] = useState<PreparedImage | null>(start?.receipt ?? null)
   const [supplier, setSupplier] = useState(start?.supplier ?? '')
   const [project, setProject] = useState('')
@@ -996,17 +1001,33 @@ function BuyForm({ onDone, onClose, onQuick, start }: FormProps & {
     amount, unit, cost,
   } : null)
 
+  const clearForm = () => {
+    setMaterial('Feed'); setMaterialOther(''); setCategory('')
+    setName(''); setAmount(''); setUnit('lb'); setCost('')
+  }
   const addItem = () => {
     const d = draft()
     if (!d) return
     setItems([...items, d])
-    setMaterial('Feed'); setMaterialOther(''); setCategory('')
-    setName(''); setAmount(''); setUnit('lb'); setCost('')
+    clearForm()
+    // Back to the list when there is one to go back to.
+    if (start?.lines?.length) setComposing(false)
   }
   const removeItem = (i: number) => setItems(items.filter((_, x) => x !== i))
+  // A line back into the form, to change it: out of the list until it is
+  // added again, the same way a line being typed is.
+  const editItem = (i: number) => {
+    const it = items[i]
+    const known = (materials ?? []).includes(it.material)
+    setMaterial(known ? it.material : OTHER); setMaterialOther(known ? '' : it.material)
+    setCategory(it.category); setName(it.name)
+    setAmount(it.amount); setUnit(it.unit || 'lb'); setCost(it.cost)
+    removeItem(i)
+    setComposing(true)
+  }
 
   const save = async () => {
-    const d = draft()
+    const d = composing ? draft() : null
     const all = d ? [...items, d] : items
     // A material typed into "Other" joins the farm's own list, so it is
     // there to pick next time rather than retyped every month.
@@ -1036,7 +1057,7 @@ function BuyForm({ onDone, onClose, onQuick, start }: FormProps & {
     onDone()
   }
   const { run, busy, error } = useSave(save)
-  const total = items.length + (draft() ? 1 : 0)
+  const total = items.length + (composing && draft() ? 1 : 0)
 
   return (
     <Sheet title="Purchase" onClose={onClose}>
@@ -1044,20 +1065,42 @@ function BuyForm({ onDone, onClose, onQuick, start }: FormProps & {
         ‹ Just the receipt total
       </button>
       <p className="hint">
-        One line per thing bought, each with its own price — for feed or hay
-        you want to track by the pound, or a receipt you want split up.
+        {start?.lines?.length
+          ? 'Read off the receipt — each saved as its own purchase. Tap one to change it.'
+          : 'One line per thing bought, each with its own price — for feed or hay you want to track by the pound, or a receipt you want split up.'}
       </p>
 
       {items.length > 0 && (
-        <div className="chipwrap" style={{ marginBottom: '1rem' }}>
+        <ul className="loglist buy-lines">
           {items.map((it, i) => (
-            <button key={i} type="button" className="chip remove" onClick={() => removeItem(i)}>
-              {it.name} · {formatMoney(Number(it.cost))} ✕
-            </button>
+            <li key={i}>
+              <button type="button" className="logrow" onClick={() => editItem(i)}>
+                <div className="log-main">
+                  <span className="log-type">{it.name}</span>
+                  <span className="log-qty">{formatMoney(Number(it.cost))}</span>
+                </div>
+                <div className="log-sub">
+                  {[it.material, it.category, Number(it.amount) > 0 ? `${it.amount} ${it.unit}` : '']
+                    .filter(Boolean).join(' · ')}
+                </div>
+              </button>
+              <button type="button" className="linkish" aria-label={`Remove ${it.name}`}
+                onClick={() => removeItem(i)}>
+                Remove
+              </button>
+            </li>
           ))}
-        </div>
+        </ul>
       )}
 
+      {!composing && (
+        <button type="button" className="linkish" style={{ marginBottom: '1rem' }}
+          onClick={() => { clearForm(); setComposing(true) }}>
+          + Add another line
+        </button>
+      )}
+
+      {composing && (<>
       <label className="field">
         <span>What kind?</span>
         <select value={material} onChange={(e) => {
@@ -1130,8 +1173,9 @@ function BuyForm({ onDone, onClose, onQuick, start }: FormProps & {
       </label>
 
       <button type="button" className="linkish" disabled={!(Number(cost) > 0)} onClick={addItem}>
-        + Bought something else in the same order
+        {start?.lines?.length ? 'Add this line to the list' : '+ Bought something else in the same order'}
       </button>
+      </>)}
 
       <NameInput label="Store (optional)" value={supplier} onChange={setSupplier}
         used={storesUsed ?? []} placeholder="Co-op" noun="store" />

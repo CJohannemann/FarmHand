@@ -1150,3 +1150,10 @@ button.primary.danger:disabled { opacity: 0.4; }
 .scan-steps { margin: 0 0 0.75rem; padding-left: 1.25rem; font-size: 0.9rem; }
 .scan-steps li { margin-bottom: 0.3rem; }
 .scan-detail { display: block; margin-top: 0.3rem; font-size: 0.75rem; color: var(--muted); word-break: break-all; }
+
+/* The line-by-line Buy sheet's lines: the line itself (tap to change it)
+   with its Remove beside it, rather than under it. */
+.buy-lines { margin-bottom: 0.75rem; }
+.buy-lines li { display: flex; align-items: center; gap: 0.75rem; }
+.buy-lines .logrow { flex: 1; min-width: 0; }
+.buy-lines .linkish { flex: none; }
