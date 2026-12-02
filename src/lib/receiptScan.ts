@@ -137,8 +137,10 @@ export function receiptPrompt(ctx: ScanContext): string {
     ctx.species.length
       ? `- forSpecies: if the purchase is feed, hay or mineral clearly for one kind of animal, which one of: ${ctx.species.map((s) => JSON.stringify(s)).join(', ')} (hog/swine = Pig, layer/hen = Chicken, cow = Cattle). Otherwise null.`
       : '- forSpecies: null.',
-    '- items: each line item, in order: a short plain description (expand abbreviations where obvious,',
-    '  e.g. "16% HOG GRWR 50#" → "16% hog grower feed, 50 lb"), its line total as a number, and its kind',
+    '- items: each line item, in order: a short plain description in normal capitalization, not all caps',
+    '  (expand abbreviations where obvious, e.g. "16% HOG GRWR 50#" → "16% hog grower feed, 50 lb"),',
+    '  keeping a part or model number when one is printed (e.g. "Oil filter M806419"), so two items',
+    '  that differ only by part number stay told apart; its line total as a number, and its kind',
     '  from the same list (or null). At most 30 items. Skip tax, subtotal, payment and change lines.',
     '  Also its quantity: how many or how much the line bought, as a number ("2 @ 7.05" is 2,',
     '  "12.500 GAL" is 12.5, one item with no count shown is 1), and that quantity\'s unit: "each" for',

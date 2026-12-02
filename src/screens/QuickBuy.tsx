@@ -185,6 +185,8 @@ export function QuickBuy({ onDone, onClose, onDetailed }: {
   })
 
   const otherKinds = (materials ?? []).filter((m) => !QUICK_KINDS.includes(m))
+  // The scanned receipt as separate purchases — see linesFromScan.
+  const scanLines = scanned ? linesFromScan(scanned, units ?? []) : []
 
   if (needKey) {
     return (
@@ -214,13 +216,17 @@ export function QuickBuy({ onDone, onClose, onDetailed }: {
           {scanError.detail && <small className="scan-detail">{scanError.detail}</small>}
         </p>
       )}
-      {scanned && isMixed(scanned) && (
+      {/* More than one thing on it — two kinds, or two different parts —
+          is worth one purchase each, with its own quantity and price. */}
+      {scanLines.length > 1 && (
         <p className="hint">
-          This receipt has different kinds of things on it.{' '}
+          {isMixed(scanned!)
+            ? 'This receipt has different kinds of things on it.'
+            : `This receipt has ${scanLines.length} different items on it.`}{' '}
           <button type="button" className="linkish" onClick={() => onDetailed({
-            lines: linesFromScan(scanned, units ?? []), supplier, receipt, date,
+            lines: scanLines, supplier, receipt, date,
           })}>
-            Split it into {linesFromScan(scanned, units ?? []).length} lines
+            List them separately ({scanLines.length} lines)
           </button>
         </p>
       )}

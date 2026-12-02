@@ -136,34 +136,75 @@ export function isMixed(r: ScanResult): boolean {
 }
 
 /**
- * The detailed sheet's lines for a mixed receipt: one per kind, not one per
- * item — what the farm adds up is feed versus building supplies, and thirty
- * lines of screws and fittings would only be more to check. Items whose
- * kind wasn't read go with the receipt's own kind.
+ * At most this many lines of one kind are listed one by one; more than that
+ * and the kind goes on one line, the way building supplies always do —
+ * thirty lines of screws and fittings would only be more to check.
+ */
+const MAX_ITEM_LINES = 8
+
+/** Whether a kind's items are listed one by one, or as one line. */
+const itemized = (kind: string) => !FOR_STOCK_KINDS.includes(kind) && !SERVICE_MATERIALS.includes(kind)
+
+const capitalized = (t: string) => t.charAt(0).toUpperCase() + t.slice(1)
+
+/**
+ * The detailed sheet's lines for a scanned receipt.
+ *
+ * Parts, medicine, fuel and the like: one line per item, each with its own
+ * quantity and price, so a receipt for two M806419 oil filters and one
+ * RE45864 is two purchases in Stores — "Oil filter M806419, 2 each" and
+ * "Oil filter RE45864, 1 each" — not one "3 each" nobody can tell apart.
+ * The same item on two lines of the receipt is one line here.
+ *
+ * Feed, hay and mineral: one line per kind, under the name the Feed picker
+ * lists ("Pig feed"). Building supplies and other money-spent kinds: one
+ * line per kind too; they never sit in Stores to be told apart. So does any
+ * kind with more than MAX_ITEM_LINES items.
+ *
+ * In the receipt's own order, so the lines can be checked against the
+ * paper. Items whose kind wasn't read go with the receipt's own kind.
  *
  * The lines share out the receipt's total, tax included, in proportion to
- * what each kind's items came to, so they add up to what was paid to the
- * cent; the last line takes the rounding.
+ * what each came to, so they add up to what was paid to the cent; the last
+ * line takes the rounding.
  */
 export function linesFromScan(r: ScanResult, units: string[] = []): ScanLine[] {
-  const byKind = new Map<string, number>()
-  for (const it of r.items) {
-    const k = it.kind ?? r.kind
-    if (!k || it.amount == null) continue
-    byKind.set(k, (byKind.get(k) ?? 0) + it.amount)
+  const priced = r.items
+    .map((it) => ({ ...it, kind: it.kind ?? r.kind }))
+    .filter((it): it is typeof it & { kind: string; amount: number } => !!it.kind && it.amount != null)
+  const perKind = new Map<string, Set<string>>()
+  for (const it of priced) {
+    const set = perKind.get(it.kind) ?? new Set()
+    set.add(it.description.trim().toLowerCase())
+    perKind.set(it.kind, set)
   }
-  const kinds = [...byKind].sort((a, b) => b[1] - a[1])
-  const sum = kinds.reduce((t, [, v]) => t + v, 0)
-  if (kinds.length === 0 || sum <= 0) return []
+  const oneByOne = (k: string) => itemized(k) && (perKind.get(k)?.size ?? 0) <= MAX_ITEM_LINES
+
+  const groups = new Map<string, { kind: string; items: typeof priced; sum: number }>()
+  for (const it of priced) {
+    const key = oneByOne(it.kind) ? `${it.kind}|${it.description.trim().toLowerCase()}` : it.kind
+    const g = groups.get(key) ?? { kind: it.kind, items: [], sum: 0 }
+    g.items.push(it)
+    g.sum += it.amount
+    groups.set(key, g)
+  }
+  const list = [...groups.values()]
+  const sum = list.reduce((t, g) => t + g.sum, 0)
+  if (list.length === 0 || sum <= 0) return []
   const total = r.total ?? sum
   let left = Math.round(total * 100)
-  return kinds.map(([k, v], i) => {
-    const cents = i === kinds.length - 1 ? left : Math.round((v / sum) * total * 100)
+  return list.map((g, i) => {
+    const cents = i === list.length - 1 ? left : Math.round((g.sum / sum) * total * 100)
     left -= cents
+    const k = g.kind
     const species = FOR_STOCK_KINDS.includes(k) ? r.forSpecies ?? '' : ''
+    const single = oneByOne(k)
+    const name = single ? capitalized(g.items[0].description.trim()) : quickPurchaseName(k, species, scanItemName(r, k))
+    const howMuch = SERVICE_MATERIALS.includes(k) ? null
+      : scanAmount(single ? { ...r, kind: k, items: g.items } : r, k, units)
     return {
-      material: k, category: species, name: quickPurchaseName(k, species, scanItemName(r, k)),
-      ...(SERVICE_MATERIALS.includes(k) ? null : scanAmount(r, k, units)) ?? { amount: '', unit: 'lb' },
+      material: k, category: species, name,
+      ...howMuch ?? { amount: '', unit: 'lb' },
       cost: (cents / 100).toFixed(2),
     }
   })

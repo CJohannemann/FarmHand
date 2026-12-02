@@ -376,12 +376,47 @@ const mixed = {
 check('two kinds is mixed', isMixed(mixed))
 check('one kind is not', !isMixed({ ...mixed, items: mixed.items.slice(0, 2) }))
 const lines = linesFromScan(mixed)
-check('one line per kind, the bigger first', lines.map((l) => l.material).join() === 'Parts,Feed', JSON.stringify(lines))
-check('named the way the quick sheet names them', lines[1].name === 'Pig feed' && lines[1].category === 'Pig')
+check('feed grouped as one line, in the receipt\'s order', lines.map((l) => l.material).join() === 'Feed,Parts', JSON.stringify(lines))
+check('named the way the quick sheet names them', lines[0].name === 'Pig feed' && lines[0].category === 'Pig')
 const cents = lines.reduce((t, l) => t + Math.round(Number(l.cost) * 100), 0)
 check('they add up to what was paid, tax and all, to the cent', cents === 10807, String(cents))
 check('an unread item goes with the receipt\'s own kind',
-  Math.abs(Number(lines[1].cost) - 108.07 * (38.48 / 100.48)) < 0.02, lines[1].cost)
+  Math.abs(Number(lines[0].cost) - 108.07 * (38.48 / 100.48)) < 0.02, lines[0].cost)
+
+console.log('\nParts listed one by one')
+{
+  const units = ['lb', 'gal', 'each']
+  // The Wright Implement invoice: 2 of one oil filter on one line, 1 of another.
+  const wright = {
+    ...base, total: 81.66, kind: 'Parts',
+    items: [
+      { description: 'Oil filter M806419', amount: 21.94, kind: 'Parts', quantity: 2, unit: 'each' },
+      { description: 'Oil filter RE45864', amount: 59.72, kind: 'Parts', quantity: 1, unit: 'each' },
+    ],
+  }
+  const w = linesFromScan(wright as never, units)
+  check('one line per part number', w.length === 2, JSON.stringify(w))
+  check('each named for its own part', w[0]?.name === 'Oil filter M806419' && w[1]?.name === 'Oil filter RE45864')
+  check('with its own quantity', w[0]?.amount === '2' && w[0]?.unit === 'each' && w[1]?.amount === '1', JSON.stringify(w.map((l) => l.amount)))
+  check('and its own price', w[0]?.cost === '21.94' && w[1]?.cost === '59.72', JSON.stringify(w.map((l) => l.cost)))
+  check('not a mixed receipt, but still more than one line', !isMixed(wright as never) && w.length > 1)
+
+  const twice = linesFromScan({ ...wright, items: [wright.items[0], { ...wright.items[0], quantity: 1, amount: 10.97 }] } as never, units)
+  check('the same part on two receipt lines is one line', twice.length === 1 && twice[0].amount === '3', JSON.stringify(twice))
+
+  const lumber = linesFromScan({ ...base, total: 60, kind: 'Building supplies', items: [
+    { description: '2x4 stud', amount: 40, kind: 'Building supplies' }, { description: 'Deck screws', amount: 20, kind: 'Building supplies' },
+  ] } as never, units)
+  check('building supplies stay one line', lumber.length === 1, JSON.stringify(lumber))
+
+  const many = linesFromScan({ ...base, total: 90, kind: 'Parts',
+    items: Array.from({ length: 9 }, (_, i) => ({ description: `Fitting ${i}`, amount: 10, kind: 'Parts' })) } as never, units)
+  check('more than 8 different parts go on one line', many.length === 1, String(many.length))
+
+  const taxed = linesFromScan({ ...wright, total: 86.56 } as never, units)
+  check('tax is shared out and it still adds up to the cent',
+    taxed.reduce((t, l) => t + Math.round(Number(l.cost) * 100), 0) === 8656, JSON.stringify(taxed.map((l) => l.cost)))
+}
 
 console.log(fails === 0 ? '\nAll checks passed.\n' : `\n${fails} FAILED\n`)
 process.exit(fails ? 1 : 0)
