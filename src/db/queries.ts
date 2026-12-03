@@ -2161,6 +2161,8 @@ export async function recordDisposition(input: {
   value?: number
   buyer?: string
   notes?: string
+  /** When, if not now — eggs sold Saturday, entered Monday. */
+  timestamp?: Date
 }): Promise<string> {
   // Read off the unit rather than assumed: this was hardcoded to 'weight',
   // which recorded two dozen eggs sold as a weight of 24. Nothing broke —
@@ -2179,6 +2181,7 @@ export async function recordDisposition(input: {
     type: 'disposition',
     name: LABEL[input.kind],
     notes: input.notes,
+    timestamp: input.timestamp,
     assets: [{ id: input.lotId, role: 'subject' }],
     quantities,
     attributes: {
@@ -2588,6 +2591,8 @@ export async function sellAsset(input: {
   buyer?: string
   price?: number
   butcherCost?: number
+  /** When it was sold, if not now — a sale entered a few days late. */
+  timestamp?: Date
 }): Promise<void> {
   const asset = await getAsset(input.assetId)
   const byWeight = input.hangingRate != null && input.hangingRate > 0
@@ -2603,6 +2608,7 @@ export async function sellAsset(input: {
       type: 'sale',
       name: whole ? `Sold ${name}` : `Sold ${shareLabel(part.share)} ${name}`,
       notes: input.notes,
+      timestamp: input.timestamp,
       assets: [{ id: input.assetId, role: 'subject' }],
       quantities: byWeight
         ? (weighed ? [

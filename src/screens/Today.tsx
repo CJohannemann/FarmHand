@@ -14,6 +14,7 @@ import type { PreparedImage } from '../lib/image'
 import { useMembersMap } from '../lib/members'
 import { ReceiptCapture } from './ReceiptCapture'
 import { QuickBuy, type DetailedStart } from './QuickBuy'
+import { DateField, dateToSave, todayKey } from './DateField'
 import { linesFromScan } from '../lib/scanToForm'
 import { NameInput } from './NameInput'
 import { SERVICE_MATERIALS, quickPurchaseName } from '../lib/purchaseKinds'
@@ -471,6 +472,7 @@ function SellForm({ onDone, onClose }: FormProps) {
   const [price, setPrice] = useState('')
   const [sale, setSale] = useState<AnimalSaleDraft>(EMPTY_ANIMAL_SALE)
   const [notes, setNotes] = useState('')
+  const [date, setDate] = useState(todayKey())
   const [buyerId, setBuyerId] = useState('')
   const [buyerDraft, setBuyerDraft] = useState<BuyerDraft>(EMPTY_BUYER_DRAFT)
   const { data: lots } = useAsync(() => lotBalances(), [])
@@ -512,12 +514,14 @@ function SellForm({ onDone, onClose }: FormProps) {
   const save = async () => {
     if (animalId) {
       await sellAsset({
+        timestamp: dateToSave(date),
         assetId: animalId, ...await animalSaleInput(sale, contacts ?? []),
         notes: notes.trim() || undefined,
       })
     } else {
       const buyer = await resolveBuyer(contacts ?? [], buyerId, buyerDraft)
       await recordDisposition({
+        timestamp: dateToSave(date),
         lotId: lot,
         kind: 'sold',
         amount: n,
@@ -608,6 +612,7 @@ function SellForm({ onDone, onClose }: FormProps) {
           placeholder={animalId ? 'Picked up Saturday' : 'Half off for cash'} />
       </label>
 
+      <DateField value={date} onChange={setDate} />
       <button className="primary" disabled={busy || !ready} onClick={run}>
         {busy ? 'Saving…' : 'Save'}
       </button>
@@ -1044,6 +1049,8 @@ function BuyForm({ onDone, onClose, onQuick, start }: FormProps & {
   const [everyShown, setEveryShown] = useState(false)
   const [receipt, setReceipt] = useState<PreparedImage | null>(start?.receipt ?? null)
   const [supplier, setSupplier] = useState(start?.supplier ?? '')
+  // The receipt's date when a scan read one; today otherwise, changeable.
+  const [date, setDate] = useState(start?.date || todayKey())
   const [project, setProject] = useState('')
   const [projectName, setProjectName] = useState('')
   const { data: materials } = useAsync(() => listTerms('material'), [])
@@ -1116,8 +1123,7 @@ function BuyForm({ onDone, onClose, onQuick, start }: FormProps & {
         category: it.category || undefined,
         receipt: receipt ?? undefined,
         projectId: projectId ?? undefined,
-        // The receipt's own date when a scan read one; noon, so the day holds.
-        timestamp: start?.date ? new Date(`${start.date}T12:00:00`) : undefined,
+        timestamp: dateToSave(date),
         // Work on the place, not stock — keeps it out of Stores.
         origin: SERVICE_MATERIALS.includes(it.material) ? 'service' : undefined,
       })
@@ -1277,6 +1283,7 @@ function BuyForm({ onDone, onClose, onQuick, start }: FormProps & {
 
       <NameInput label="Store (optional)" value={supplier} onChange={setSupplier}
         used={storesUsed ?? []} placeholder="Co-op" noun="store" />
+      <DateField value={date} onChange={setDate} label={start?.date ? 'Receipt date' : 'Date'} />
       <ProjectSelect value={project} onChange={setProject}
         newName={projectName} onNewName={setProjectName} />
       <ReceiptCapture onChange={setReceipt} value={receipt} />

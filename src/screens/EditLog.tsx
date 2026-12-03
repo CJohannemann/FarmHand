@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useAsync } from '../lib/useAsync'
 import {
-  addReceipt, CATEGORIZABLE_MATERIALS, deleteLog, inputsFor, listTerms, lotBalances, purchaseLotFor, quantitiesFor,
+  addReceipt, CATEGORIZABLE_MATERIALS, deleteLog, deleteReceipt, inputsFor, listTerms, lotBalances, purchaseLotFor, quantitiesFor,
   setInputAmount,
   receiptsForLog, saleTermsFor, serviceCostFor, setLotCategory, setQuantity, setSaleByWeight,
   setSalePrice, purchaseProjectFor, setPurchaseItem, setPurchasesProject,
@@ -151,7 +151,11 @@ export function EditLog({
     () => (log.type === 'purchase' ? receiptsForLog(log.id) : Promise.resolve([])),
     [log.id, log.type],
   )
-  const canAddReceipt = log.type === 'purchase' && (receipts.data?.length ?? 0) === 0
+  // A wrong photo, or a better one: taken off here (and gone on Save), and
+  // with none left a new one can be added in its place.
+  const [removedReceipts, setRemovedReceipts] = useState<string[]>([])
+  const keptReceipts = (receipts.data ?? []).filter((r) => !removedReceipts.includes(r.id))
+  const canAddReceipt = log.type === 'purchase' && !receipts.loading && keptReceipts.length === 0
 
   // Which project a purchase went towards — set here for one bought before
   // the project existed, or to move it off the wrong one.
@@ -249,6 +253,10 @@ export function EditLog({
     if (serviceCost.data && hasNumericValue(cost)
         && Number(cost) !== serviceCost.data.value) {
       await setQuantity(serviceCost.data.purchaseLogId, 'price', Number(cost))
+      changed = true
+    }
+    for (const id of removedReceipts) {
+      await deleteReceipt(id)
       changed = true
     }
     if (canAddReceipt && newReceipt) {
@@ -504,9 +512,16 @@ export function EditLog({
 
       {/* The receipt itself, right on the record it paid for — rather than
           a trip to Receipts to find it by date and supplier. */}
-      {(receipts.data ?? []).map((r) => (
-        <ReceiptOnRecord key={r.id} id={r.id} mime={r.mime} />
+      {keptReceipts.map((r) => (
+        <ReceiptOnRecord key={r.id} id={r.id} mime={r.mime}
+          onRemove={() => setRemovedReceipts([...removedReceipts, r.id])} />
       ))}
+      {removedReceipts.length > 0 && (
+        <p className="hint">
+          The photo comes off when you Save.{' '}
+          <button type="button" className="linkish" onClick={() => setRemovedReceipts([])}>Keep it</button>
+        </p>
+      )}
 
       {canAddReceipt && <ReceiptCapture onChange={setNewReceipt} />}
 
@@ -552,7 +567,7 @@ function isWeightPricedQty(q: { measure: string; label: string | null }): boolea
  * Loaded as the sheet opens — straight from this device when it took the
  * photo, from the server when another device did.
  */
-function ReceiptOnRecord({ id, mime }: { id: string; mime: string }) {
+function ReceiptOnRecord({ id, mime, onRemove }: { id: string; mime: string; onRemove: () => void }) {
   const { data, loading } = useAsync(() => fetchReceiptData(id), [id])
   const [full, setFull] = useState(false)
   const src = data ? dataUrl(mime || 'image/jpeg', data) : null
@@ -572,6 +587,7 @@ function ReceiptOnRecord({ id, mime }: { id: string; mime: string }) {
           {full && <ImageViewer src={src} alt="Receipt" onClose={() => setFull(false)} />}
         </>
       )}
+      <button type="button" className="linkish" onClick={onRemove}>Remove or replace this photo</button>
     </div>
   )
 }

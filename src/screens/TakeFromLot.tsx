@@ -8,6 +8,7 @@ import { useFarmTimezone } from '../lib/weather'
 import { logDate } from './LogList'
 import { AssetSelect } from './AssetSelect'
 import { Sheet } from './Sheet'
+import { DateField, dateToSave, todayKey } from './DateField'
 
 const KINDS = [
   { id: 'home_use', label: 'Ate it / used at home' },
@@ -64,6 +65,9 @@ export function TakeFromLot({
     counted && remaining > 0 ? String(Math.min(1, remaining)) : '')
   const [value, setValue] = useState('')
   const [usedOn, setUsedOn] = useState('')
+  // A sale from Saturday entered Monday, or eggs sold on New Year's Eve
+  // entered after: the record and its money go on the day it happened.
+  const [date, setDate] = useState(todayKey())
   const [busy, setBusy] = useState(false)
   const [confirming, setConfirming] = useState(false)
 
@@ -81,6 +85,7 @@ export function TakeFromLot({
       await createLog({
         type: 'input_application',
         name: lot.name,
+        timestamp: dateToSave(date),
         assets: [
           { id: usedOn, role: 'subject' },
           { id: lot.id, role: 'input', amount: n, unit },
@@ -89,6 +94,7 @@ export function TakeFromLot({
       })
     } else {
       await recordDisposition({
+        timestamp: dateToSave(date),
         lotId: lot.id,
         kind,
         amount: n,
@@ -175,6 +181,8 @@ export function TakeFromLot({
           )}
         </label>
       )}
+
+      <DateField value={date} onChange={setDate} />
 
       <button className="primary" disabled={busy || !(n > 0)} onClick={save}>
         Save

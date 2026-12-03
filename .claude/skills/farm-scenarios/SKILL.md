@@ -129,6 +129,9 @@ of record, add it here in the same change.
   sale for a year with its suggested Schedule F line (lib/taxYear.ts).
   A new kind of purchase or sale needs a line there too. Years are the
   farm's own (lib/farmYear.ts), never substr(timestamp, 1, 4).
+  Every form that records money has a Date (screens/DateField.tsx), so
+  a purchase from 12/28 entered on 1/4 lands in last year; a new one
+  needs it too.
 - Using things from Stores: feeding (several feeds at once, each its own
   record), vet/med, maintenance, apply on a crop or field, "Used on" from
   the Stores sheet. All take several items at once.

@@ -29,6 +29,7 @@ import { AssetSelect, OTHER } from './AssetSelect'
 import { ParentField } from './ParentField'
 import { logDate, logDateTime, logTime } from './LogList'
 import { Sheet } from './Sheet'
+import { DateField, dateToSave, todayKey } from './DateField'
 import { EditAsset } from './EditAsset'
 import { EditLog } from './EditLog'
 import { LineChart } from './LineChart'
@@ -965,6 +966,9 @@ function CloseOutForm({ asset, producible, onDone, onClose }: {
   // Selling was the half of the ledger the app never recorded: it could say
   // what a pig cost and nothing about what it fetched.
   const [sale, setSale] = useState<AnimalSaleDraft>(EMPTY_ANIMAL_SALE)
+  // A sale entered a few days late goes on the day it was sold — the money
+  // belongs to that day's year.
+  const [date, setDate] = useState(todayKey())
   const { data: materials } = useAsync(() => listTerms('material'), [])
   const { data: units } = useAsync(() => listTerms('unit'), [])
   const { data: contacts } = useAsync(() => listContacts(), [])
@@ -976,7 +980,7 @@ function CloseOutForm({ asset, producible, onDone, onClose }: {
         material, amount: Number(amount), unit, endsSource: true,
       })
     } else if (reason === 'sold') {
-      await sellAsset({ assetId: asset.id, ...await animalSaleInput(sale, contacts ?? []) })
+      await sellAsset({ assetId: asset.id, timestamp: dateToSave(date), ...await animalSaleInput(sale, contacts ?? []) })
     } else {
       await archiveAsset(asset.id, reason)
     }
@@ -1049,6 +1053,7 @@ function CloseOutForm({ asset, producible, onDone, onClose }: {
         </>
       )}
 
+      {reason === 'sold' && <DateField value={date} onChange={setDate} label="Date sold" />}
       <button className="primary"
         disabled={busy || (reason === 'processed' && (!name.trim() || !(Number(amount) > 0)))
           || (reason === 'sold' && !animalSaleReady(sale))}
@@ -1115,6 +1120,9 @@ function InputForm({
   const [cost, setCost] = useState('')
   const [hours, setHours] = useState('')
   const [notes, setNotes] = useState('')
+  // The vet's visit on 12/28, entered on 1/4: the record, and its bill,
+  // on the day it happened.
+  const [date, setDate] = useState(todayKey())
   const { data: vocab } = useAsync(
     () => (vocabulary ? listTerms(vocabulary) : Promise.resolve([] as string[])), [vocabulary])
   const kinds = kindList ?? vocab
@@ -1147,11 +1155,12 @@ function InputForm({
     // Nothing from Stores but a price: a flat bill (a vet visit, a shop
     // repair), recorded as its own service purchase and charged whole.
     const billed = chosen.length === 0 && hasNumericValue(cost)
-      ? await createPurchase({ material: kind, name: kind, cost: Number(cost), origin: 'service' })
+      ? await createPurchase({ material: kind, name: kind, cost: Number(cost), origin: 'service', timestamp: dateToSave(date) })
       : undefined
     await createLog({
       type: 'input_application',
       name: kind,
+      timestamp: dateToSave(date),
       notes: notes.trim() || undefined,
       assets: [
         { id: asset.id, role: 'subject' },
@@ -1262,6 +1271,8 @@ function InputForm({
             onKeyDown={ignoreArrowKeysOnNumberInput} placeholder="75" />
         </label>
       )}
+
+      <DateField value={date} onChange={setDate} />
 
       <label className="field">
         <span>Notes (optional)</span>

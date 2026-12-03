@@ -20,6 +20,7 @@ import { ReceiptCapture } from './ReceiptCapture'
 import { NEW_PROJECT, ProjectSelect, resolveProject } from './ProjectSelect'
 import { NameInput } from './NameInput'
 import { ScanKeySetup } from './ScanKeySetup'
+import { DateField } from './DateField'
 
 /**
  * A receipt, as quickly as it can be put down: what it came to, what it was
@@ -327,14 +328,9 @@ export function QuickBuy({ onDone, onClose, onDetailed }: {
       <NameInput label="Store (optional)" value={supplier} onChange={setSupplier}
         used={storesUsed ?? []} placeholder="Lowe's" noun="store" />
 
-      {/* Shown once a receipt is scanned, today or not, so a date that
-          couldn't be read is seen and fixed rather than quietly today. */}
-      {(scanned || date !== todayKey()) && (
-        <label className="field">
-          <span>Receipt date</span>
-          <input type="date" value={date} max={todayKey()} onChange={(e) => setDate(e.target.value || todayKey())} />
-        </label>
-      )}
+      {/* Always: a purchase from 12/28 entered on 1/4 is last year's. A
+          scan fills it in from the receipt. */}
+      <DateField value={date} onChange={setDate} label={scanned ? 'Receipt date' : 'Date'} />
 
       <ReceiptCapture onChange={setReceipt} value={receipt} />
 
