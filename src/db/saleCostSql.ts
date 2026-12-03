@@ -73,19 +73,39 @@ export const SALE_COST_LOTS_SQL = `
               join log p on p.id = ls.log_id
                    and p.type = 'purchase' and p.deleted_at is null
              where ls.asset_id = a.id and ls.role = 'subject'),
+           (select min(h.timestamp) from log_asset lo
+              join log h on h.id = lo.log_id
+                   and h.type = 'harvest' and h.deleted_at is null
+             where lo.asset_id = a.id and lo.role = 'output'),
            a.created_at) as purchased_at,
-         (select sum(q.value) from log_asset ls
-            join log p on p.id = ls.log_id
-                 and p.type = 'purchase' and p.deleted_at is null
-            join quantity q on q.log_id = p.id
-                 and q.deleted_at is null and q.measure = 'price'
-           where ls.asset_id = a.id and ls.role = 'subject') as price,
-         (select max(q.value) from log_asset ls
-            join log p on p.id = ls.log_id
-                 and p.type = 'purchase' and p.deleted_at is null
-            join quantity q on q.log_id = p.id
-                 and q.deleted_at is null and q.measure = 'weight'
-           where ls.asset_id = a.id and ls.role = 'subject') as bought
+         -- Off its purchase; or, for hay cut on the farm's own field, the
+         -- worth put on each cutting, summed (see createHarvest's value).
+         coalesce(
+           (select sum(q.value) from log_asset ls
+              join log p on p.id = ls.log_id
+                   and p.type = 'purchase' and p.deleted_at is null
+              join quantity q on q.log_id = p.id
+                   and q.deleted_at is null and q.measure = 'price'
+             where ls.asset_id = a.id and ls.role = 'subject'),
+           (select sum(q.value) from log_asset lo
+              join log h on h.id = lo.log_id
+                   and h.type = 'harvest' and h.deleted_at is null
+              join quantity q on q.log_id = h.id and q.asset_id = a.id
+                   and q.deleted_at is null and q.measure = 'price'
+             where lo.asset_id = a.id and lo.role = 'output')) as price,
+         coalesce(
+           (select max(q.value) from log_asset ls
+              join log p on p.id = ls.log_id
+                   and p.type = 'purchase' and p.deleted_at is null
+              join quantity q on q.log_id = p.id
+                   and q.deleted_at is null and q.measure = 'weight'
+             where ls.asset_id = a.id and ls.role = 'subject'),
+           (select sum(q.value) from log_asset lo
+              join log h on h.id = lo.log_id
+                   and h.type = 'harvest' and h.deleted_at is null
+              join quantity q on q.log_id = h.id and q.asset_id = a.id
+                   and q.deleted_at is null and q.measure <> 'price'
+             where lo.asset_id = a.id and lo.role = 'output')) as bought
     from asset a
    where a.type = 'lot'
      and a.farm_id = (select id from active_farm)

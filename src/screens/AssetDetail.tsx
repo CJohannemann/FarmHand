@@ -491,6 +491,7 @@ export function AssetDetail({
         <HarvestForm
           asset={asset}
           endsSource={sheet === 'pull'}
+          fieldCosts={asset.type === 'land' && c ? { inputCost: c.inputCost, outputAmount: c.outputAmount } : undefined}
           onClose={() => setSheet(null)}
           onDone={refresh}
         />
@@ -805,14 +806,25 @@ function defaultProduct(
   return { material: 'Milk', unit: 'gal', label: 'Milk' }
 }
 
-function HarvestForm({ asset, endsSource, onDone, onClose }: {
+function HarvestForm({ asset, endsSource, fieldCosts, onDone, onClose }: {
   asset: Asset; endsSource: boolean; onDone: () => void; onClose: () => void
+  /** A field's costs so far, for what a bale off it is worth (hay only). */
+  fieldCosts?: { inputCost: number; outputAmount: number }
 }) {
   const guess = defaultProduct(asset, endsSource, producibleMaterial(asset))
   const [name, setName] = useState(guess.label)
   const [material, setMaterial] = useState(guess.material)
   const [unit, setUnit] = useState(guess.unit)
   const [amount, setAmount] = useState('')
+  // What one bale off the farm's own field is worth when it's fed — so
+  // feeding it charges the animals the way bought hay does. Starts at what
+  // the field has cost per bale so far, this cutting included; the owner
+  // can put in what a bale would sell for instead. One number per cutting.
+  const cutting = asset.type === 'land'
+  const [worth, setWorth] = useState<string | null>(null)
+  const sofar = fieldCosts && fieldCosts.inputCost > 0 && Number(amount) > 0
+    ? fieldCosts.inputCost / (fieldCosts.outputAmount + Number(amount)) : null
+  const worthShown = worth ?? (sofar != null ? sofar.toFixed(2) : '')
   const { data: materials } = useAsync(() => listTerms('material'), [])
   const { data: units } = useAsync(() => listTerms('unit'), [])
 
@@ -826,6 +838,7 @@ function HarvestForm({ asset, endsSource, onDone, onClose }: {
     await createHarvest({
       sourceId: asset.id, outputName: name.trim(),
       material, amount: Number(amount), unit, measure, endsSource,
+      value: cutting && Number(worthShown) > 0 ? Number(worthShown) * Number(amount) : undefined,
     })
     onDone()
   }
@@ -887,6 +900,22 @@ function HarvestForm({ asset, endsSource, onDone, onClose }: {
           </select>
         </label>
       </div>
+      {cutting && (
+        <label className="field">
+          <span>Worth per {unit.toLowerCase()} ($, optional)</span>
+          <input type="number" inputMode="decimal" min="0" value={worthShown}
+            onChange={onNumericChange((v: string) => setWorth(v))}
+            onWheel={ignoreScrollOnNumberInput} onKeyDown={ignoreArrowKeysOnNumberInput}
+            placeholder="55" />
+          <small className="hint">
+            What one is charged at when it's fed.{' '}
+            {sofar != null
+              ? `${asset.name} has cost ${formatMoney(sofar)} per ${unit.toLowerCase()} so far, counting this cutting; put in what one would sell for, if that's fairer.`
+              : 'Nothing has been applied to this field yet — put in what one would sell for, or leave it blank to feed it at no cost.'}
+            {Number(worthShown) > 0 && Number(amount) > 0 && ` This cutting: ${formatMoney(Number(worthShown) * Number(amount))}.`}
+          </small>
+        </label>
+      )}
       <button className="primary" disabled={busy || !name.trim() || !(Number(amount) > 0)}
         onClick={run}>{busy ? "Saving…" : "Save"}</button>
       {error && <p className="error">{error}</p>}

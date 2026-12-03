@@ -349,5 +349,35 @@ check('a sale with no fee is untouched', priceOf(plainSale) === 405)
 check('shares read as fractions', shareLabel(0.5) === '½' && shareLabel(1 / 3) === '⅓' && shareLabel(0.75) === '¾')
 check('and anything unusual as a percentage', shareLabel(0.2) === '20%', shareLabel(0.2))
 
+console.log('\nHay cut on the farm\'s own field')
+{
+  // createHarvest() with a worth: the cutting's bales and its total worth
+  // both hang off the harvest log, against the hay lot it fills.
+  const cut = (field: string, lot: string, at: string, bales: number, worth?: number) => {
+    const h = log('harvest', at, [{ id: field }, { id: lot, role: 'output' }])
+    const q = (measure: string, value: number, unit: string) =>
+      run(`insert into quantity (id, farm_id, log_id, measure, value, unit, asset_id, created_at, updated_at)
+           values (?,?,?,?,?,?,?,?,?)`, [uuid(), farm, h, measure, value, unit, lot, at, at])
+    q('weight', bales, 'Round Bale')
+    if (worth != null) q('price', worth, 'USD')
+  }
+  const field = asset('land', 'Back field', {}, '2026-04-01T00:00:00.000Z')
+  const hay = asset('lot', 'Hay, Back field', { origin: 'produced', material: 'Hay' }, '2026-06-10T00:00:00.000Z')
+  cut(field, hay, '2026-06-10T00:00:00.000Z', 20, 240)      // first cutting at the field's $12 a bale
+  cut(field, hay, '2026-08-10T00:00:00.000Z', 10, 550)      // second at a market $55
+  const steer = asset('animal', 'Steer 7', { species: 'Cattle' }, '2026-05-01T00:00:00.000Z')
+  feed([steer], hay, '2026-09-01T00:00:00.000Z', 3)
+  const cattle = costsFor('Cattle').result
+  check('home-grown hay is charged at its worth: 3 of 30 bales worth $790 is $79',
+    near(cattle.byAnimal.get(steer)!.feedLogged, 79), String(cattle.byAnimal.get(steer)!.feedLogged))
+
+  const eggsLot = asset('lot', 'Eggs', { origin: 'produced', material: 'Eggs' }, '2026-06-10T00:00:00.000Z')
+  cut(field, eggsLot, '2026-06-11T00:00:00.000Z', 12)     // a harvest with no worth, like eggs
+  const hen = asset('animal', 'Hen', { species: 'Cattle' }, '2026-05-01T00:00:00.000Z')
+  feed([hen], eggsLot, '2026-09-01T00:00:00.000Z', 6)
+  check('a harvest with no worth still feeds at no cost',
+    near(costsFor('Cattle').result.byAnimal.get(hen)!.feedLogged, 0))
+}
+
 console.log(fails === 0 ? '\nAll checks passed.\n' : `\n${fails} FAILED\n`)
 process.exit(fails ? 1 : 0)

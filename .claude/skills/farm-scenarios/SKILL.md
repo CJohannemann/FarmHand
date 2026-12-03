@@ -78,6 +78,8 @@ each change against every one of these.
 17. Hay and pasture — a hayfield is Land: "Cut hay" records each
     cutting in bales into Stores, ready to feed; what's applied to the
     field gives a cost per bale (purchase price of the land left out).
+    Each cutting carries a "worth per bale" (the field's cost so far, or
+    a market price), and feeding that hay charges the animals at it.
     (Crops 13–17: "Apply" on a planting or field puts seed, fertilizer,
     compost, lime, mulch or a spray on it from Stores, so a crop's cost
     is counted. Still thin: no spraying records beyond that, no yields per

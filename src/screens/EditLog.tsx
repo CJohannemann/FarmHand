@@ -475,7 +475,9 @@ export function EditLog({
 
       {(qtys.data ?? []).filter((q) => !(salePriced && isWeightPricedQty(q))).map((q) => (
         <label className="field" key={q.id}>
-          <span>{q.measure === 'hours' ? 'Hour meter' : q.label ?? q.measure} ({q.unit})</span>
+          <span>{q.measure === 'hours' ? 'Hour meter'
+            : log.type === 'harvest' && q.measure === 'price' ? 'Worth of this harvest'
+            : q.label ?? q.measure} ({q.unit})</span>
           <input
             type="number" inputMode="decimal" min="0"
             value={edited[q.id] ?? String(q.value)}

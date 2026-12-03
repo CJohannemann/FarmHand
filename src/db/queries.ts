@@ -1020,6 +1020,14 @@ export async function createHarvest(input: {
   unit?: string
   measure?: Measure
   endsSource?: boolean
+  /**
+   * What this harvest is worth, all of it, in dollars — a cutting of hay
+   * off the farm's own field. Kept as a price on the harvest, so feeding
+   * the hay later charges the animals for it the way bought hay does
+   * (assetCosts' lot_price, SALE_COST_LOTS_SQL). Left out, it costs nothing
+   * to feed, as before.
+   */
+  value?: number
 }): Promise<string> {
   const pg = await db()
   const farm = await getFarmId()
@@ -1052,6 +1060,13 @@ export async function createHarvest(input: {
     [crypto.randomUUID(), farm, logId, input.measure ?? 'weight', input.amount,
       input.unit ?? 'lb', outId, now],
   )
+  if (input.value != null && input.value > 0) {
+    await pg.query(
+      `insert into quantity (id, farm_id, log_id, measure, value, unit, asset_id, created_at, updated_at)
+       values ($1, $2, $3, 'price', $4, 'USD', $5, $6, $6)`,
+      [crypto.randomUUID(), farm, logId, input.value, outId, now],
+    )
+  }
   if (input.endsSource && input.sourceId) await archiveAsset(input.sourceId, 'harvested')
   return outId
 }
@@ -1276,16 +1291,35 @@ export async function assetCosts(assetId: string, opts: { inputsOnly?: boolean }
               max(case when used_amount is null then share end) as unknown_share
          from used group by lot_id
      ),
+     -- What a lot cost, and how much of it there was: off its purchase,
+     -- or — for hay cut on the farm's own field — the worth put on each
+     -- cutting (createHarvest's value), summed over every cutting that went
+     -- into the lot. A harvest with no worth (eggs, milk) prices nothing,
+     -- exactly as before.
      lot_purchase as (
-       select la.asset_id as lot_id,
-              max(q.value) filter (where q.measure = 'price')  as price,
-              max(q.value) filter (where q.measure = 'weight') as bought
-         from log_asset la
-         join log p on p.id = la.log_id
-              and p.type = 'purchase' and p.deleted_at is null
-         join quantity q on q.log_id = p.id and q.deleted_at is null
-        where la.role = 'subject'
-        group by la.asset_id
+       select lot_id, max(price) as price, max(bought) as bought from (
+         select la.asset_id as lot_id,
+                max(q.value) filter (where q.measure = 'price')  as price,
+                max(q.value) filter (where q.measure = 'weight') as bought
+           from log_asset la
+           join log p on p.id = la.log_id
+                and p.type = 'purchase' and p.deleted_at is null
+           join quantity q on q.log_id = p.id and q.deleted_at is null
+          where la.role = 'subject'
+          group by la.asset_id
+         union all
+         select la.asset_id as lot_id,
+                sum(q.value) filter (where q.measure = 'price')  as price,
+                sum(q.value) filter (where q.measure <> 'price') as bought
+           from log_asset la
+           join log h on h.id = la.log_id
+                and h.type = 'harvest' and h.deleted_at is null
+           join quantity q on q.log_id = h.id and q.deleted_at is null
+                and q.asset_id = la.asset_id
+          where la.role = 'output'
+          group by la.asset_id
+       ) priced
+       group by lot_id
      )
      select coalesce(sum(
        case
