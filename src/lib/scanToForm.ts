@@ -167,8 +167,14 @@ const capitalized = (t: string) => t.charAt(0).toUpperCase() + t.slice(1)
  * The lines share out the receipt's total, tax included, in proportion to
  * what each came to, so they add up to what was paid to the cent; the last
  * line takes the rounding.
+ *
+ * `everyItem` lists every item on its own whatever its kind — for taking
+ * one out (something picked up for someone else) when it would otherwise
+ * be inside a grouped line.
  */
-export function linesFromScan(r: ScanResult, units: string[] = []): ScanLine[] {
+export function linesFromScan(
+  r: ScanResult, units: string[] = [], opts: { everyItem?: boolean } = {},
+): ScanLine[] {
   const priced = r.items
     .map((it) => ({ ...it, kind: it.kind ?? r.kind }))
     .filter((it): it is typeof it & { kind: string; amount: number } => !!it.kind && it.amount != null)
@@ -178,7 +184,8 @@ export function linesFromScan(r: ScanResult, units: string[] = []): ScanLine[] {
     set.add(it.description.trim().toLowerCase())
     perKind.set(it.kind, set)
   }
-  const oneByOne = (k: string) => itemized(k) && (perKind.get(k)?.size ?? 0) <= MAX_ITEM_LINES
+  const oneByOne = (k: string) => opts.everyItem
+    || (itemized(k) && (perKind.get(k)?.size ?? 0) <= MAX_ITEM_LINES)
 
   const groups = new Map<string, { kind: string; items: typeof priced; sum: number }>()
   for (const it of priced) {

@@ -413,6 +413,18 @@ console.log('\nParts listed one by one')
     items: Array.from({ length: 9 }, (_, i) => ({ description: `Fitting ${i}`, amount: 10, kind: 'Parts' })) } as never, units)
   check('more than 8 different parts go on one line', many.length === 1, String(many.length))
 
+  const run = { ...base, total: 90.75, kind: 'Building supplies', items: [
+    { description: '2x4 stud', amount: 40, kind: 'Building supplies', quantity: 10, unit: 'each' },
+    { description: 'Deck screws', amount: 20, kind: 'Building supplies', quantity: 1, unit: 'each' },
+    { description: 'Layer pellets 50 lb', amount: 25, kind: 'Feed', quantity: 50, unit: 'lb' },
+  ] }
+  const grouped = linesFromScan(run as never, units)
+  const every = linesFromScan(run as never, units, { everyItem: true })
+  check('every item, when asked: grouped kinds come apart too', grouped.length === 2 && every.length === 3,
+    `${grouped.length} → ${every.length}`)
+  check('each with its own share of the tax', every.map((l) => l.cost).join() === '42.71,21.35,26.69'
+    && every.reduce((t, l) => t + Math.round(Number(l.cost) * 100), 0) === 9075, every.map((l) => l.cost).join())
+
   const taxed = linesFromScan({ ...wright, total: 86.56 } as never, units)
   check('tax is shared out and it still adds up to the cent',
     taxed.reduce((t, l) => t + Math.round(Number(l.cost) * 100), 0) === 8656, JSON.stringify(taxed.map((l) => l.cost)))

@@ -13,6 +13,7 @@ import type { PreparedImage } from '../lib/image'
 import { useMembersMap } from '../lib/members'
 import { ReceiptCapture } from './ReceiptCapture'
 import { QuickBuy, type DetailedStart } from './QuickBuy'
+import { linesFromScan } from '../lib/scanToForm'
 import { NameInput } from './NameInput'
 import { SERVICE_MATERIALS, quickPurchaseName } from '../lib/purchaseKinds'
 import { NEW_PROJECT, ProjectSelect, resolveProject } from './ProjectSelect'
@@ -974,6 +975,9 @@ function BuyForm({ onDone, onClose, onQuick, start }: FormProps & {
   // so it waits behind "+ Add another line" (or a tap on a line to change
   // it) — open, it read as though the parts on the receipt had become feed.
   const [composing, setComposing] = useState(!(start?.lines?.length))
+  // Once the receipt is listed item by item, offering it again would only
+  // put back what was removed.
+  const [everyShown, setEveryShown] = useState(false)
   const [receipt, setReceipt] = useState<PreparedImage | null>(start?.receipt ?? null)
   const [supplier, setSupplier] = useState(start?.supplier ?? '')
   const [project, setProject] = useState('')
@@ -1092,6 +1096,36 @@ function BuyForm({ onDone, onClose, onQuick, start }: FormProps & {
           ))}
         </ul>
       )}
+
+      {start?.lines?.length ? (() => {
+        // What is being recorded against what the receipt came to. Each
+        // line's price carries its share of the tax, so a line removed
+        // (something picked up for someone else) takes its tax with it.
+        const cents = (n: number) => Math.round(n * 100)
+        const recording = items.reduce((t, it) => t + cents(Number(it.cost)), 0)
+        const receiptTotal = cents(start.scan?.total ?? start.lines.reduce((t, l) => t + Number(l.cost), 0))
+        const leftOff = receiptTotal - recording
+        // Grouped lines (feed, building supplies) hide the item inside;
+        // listing every item lets just that one be taken out.
+        const everyItem = start.scan ? linesFromScan(start.scan, units ?? [], { everyItem: true }) : []
+        return (
+          <>
+            <p className="hint">
+              {leftOff > 0
+                ? <>Recording <strong>{formatMoney(recording / 100)}</strong> of the {formatMoney(receiptTotal / 100)} receipt
+                    — {formatMoney(leftOff / 100)} left off, its tax included.</>
+                : <>Recording <strong>{formatMoney(recording / 100)}</strong>, the whole receipt with its tax.
+                    {' '}Remove anything that isn't yours and its share of the tax comes off with it.</>}
+            </p>
+            {!everyShown && everyItem.length > start.lines.length && (
+              <button type="button" className="linkish" style={{ marginBottom: '0.75rem' }}
+                onClick={() => { setItems(everyItem); setComposing(false); setEveryShown(true) }}>
+                Show every item separately ({everyItem.length})
+              </button>
+            )}
+          </>
+        )
+      })() : null}
 
       {!composing && (
         <button type="button" className="linkish" style={{ marginBottom: '1rem' }}

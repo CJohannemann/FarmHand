@@ -43,6 +43,8 @@ export interface DetailedStart {
   supplier: string
   receipt: PreparedImage | null
   date: string
+  /** The scan itself, so the sheet can list every item one by one. */
+  scan?: ScanResult
 }
 
 const todayKey = () => {
@@ -224,7 +226,7 @@ export function QuickBuy({ onDone, onClose, onDetailed }: {
             ? 'This receipt has different kinds of things on it.'
             : `This receipt has ${scanLines.length} different items on it.`}{' '}
           <button type="button" className="linkish" onClick={() => onDetailed({
-            lines: scanLines, supplier, receipt, date,
+            lines: scanLines, supplier, receipt, date, scan: scanned!,
           })}>
             List them separately ({scanLines.length} lines)
           </button>
