@@ -3,6 +3,8 @@ import { useAsync } from '../lib/useAsync'
 import { closedOutStock, type ClosedOutAsset } from '../db/queries'
 import { formatMoney, formatQty } from '../lib/numeric'
 import { speciesGlyph } from '../lib/husbandry'
+import { farmDate } from '../lib/farmYear'
+import { useFarmTimezone } from '../lib/weather'
 
 /**
  * What the farm ran in a given year, and what became of it.
@@ -22,15 +24,19 @@ export function PastStock() {
   const { data, loading } = useAsync(() => closedOutStock(), [])
   const [year, setYear] = useState<number | null>(null)
   const [openSpecies, setOpenSpecies] = useState<string | null>(null)
+  // The year it left on the farm's clock: a steer gone on New Year's Eve
+  // evening is last year's, not the next (see lib/farmYear.ts).
+  const timeZone = useFarmTimezone()
+  const leftYear = (a: ClosedOutAsset) => Number(farmDate(a.leftAt, timeZone).slice(0, 4))
 
   const years = useMemo(() => {
     const set = new Set<number>()
     for (const a of data ?? []) {
-      const y = Number(a.leftAt.slice(0, 4))
+      const y = leftYear(a)
       if (Number.isFinite(y)) set.add(y)
     }
     return [...set].sort((a, b) => b - a)
-  }, [data])
+  }, [data, timeZone])
 
   // Default to the most recent year that has anything in it, rather than
   // this calendar year — in January the useful view is still last season.
@@ -40,7 +46,7 @@ export function PastStock() {
     if (!data || activeYear == null) return []
     const groups = new Map<string, ClosedOutAsset[]>()
     for (const a of data) {
-      if (Number(a.leftAt.slice(0, 4)) !== activeYear) continue
+      if (leftYear(a) !== activeYear) continue
       const key = a.species ?? 'No species set'
       const list = groups.get(key)
       if (list) list.push(a)
@@ -49,7 +55,7 @@ export function PastStock() {
     return [...groups.entries()]
       .map(([species, items]) => ({ species, items }))
       .sort((a, b) => b.items.length - a.items.length)
-  }, [data, activeYear])
+  }, [data, activeYear, timeZone])
 
   if (loading) return <p className="muted">Loading…</p>
 

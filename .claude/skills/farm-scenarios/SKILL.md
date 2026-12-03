@@ -125,6 +125,10 @@ of record, add it here in the same change.
 **What happens on the farm** (Today, the animal or machine pages):
 - Buying: the quick Buy sheet, the line-by-line sheet, a scanned receipt
   split into lines, receipts filed for taxes, projects.
+- Taxes: Analytics > Receipts > "For taxes" exports every purchase and
+  sale for a year with its suggested Schedule F line (lib/taxYear.ts).
+  A new kind of purchase or sale needs a line there too. Years are the
+  farm's own (lib/farmYear.ts), never substr(timestamp, 1, 4).
 - Using things from Stores: feeding (several feeds at once, each its own
   record), vet/med, maintenance, apply on a crop or field, "Used on" from
   the Stores sheet. All take several items at once.

@@ -1,8 +1,10 @@
 import { useState } from 'react'
 import { useAsync } from '../lib/useAsync'
-import { receiptYears, receiptsForYear } from '../db/queries'
-import { downloadZip, exportYear, fetchReceiptData } from '../lib/receipts'
+import { logYears, receiptYears, receiptsForYear } from '../db/queries'
+import { downloadZip, exportTaxYear, exportYear, fetchReceiptData } from '../lib/receipts'
 import { dataUrl } from '../lib/image'
+import { farmDate } from '../lib/farmYear'
+import { useFarmTimezone } from '../lib/weather'
 import { ImageViewer } from './ImageViewer'
 
 /**
@@ -16,7 +18,78 @@ import { ImageViewer } from './ImageViewer'
  * photographed in January for a December purchase belongs to December's tax
  * year, which is the only grouping an accountant can use.
  */
+/**
+ * A year's money for taxes — every purchase and sale, receipt or not, with
+ * its suggested Schedule F line (lib/taxYear.ts). Above the receipts,
+ * because it's the list a preparer works from; the receipts are the paper
+ * behind it.
+ */
+function ForTaxes() {
+  const { data: years } = useAsync(() => logYears(), [])
+  // From January to April the year being filed is the one just ended.
+  const now = new Date()
+  const filing = now.getMonth() < 4 ? now.getFullYear() - 1 : now.getFullYear()
+  const [picked, setPicked] = useState<number | null>(null)
+  const year = picked ?? ((years ?? []).includes(filing) ? filing : years?.[0] ?? null)
+  const [busy, setBusy] = useState(false)
+  const [note, setNote] = useState<string | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  if (!years?.length || year == null) return null
+
+  const run = async () => {
+    setBusy(true); setNote(null); setError(null)
+    try {
+      const out = await exportTaxYear(year)
+      downloadZip(out.filename, out.bytes)
+      setNote(out.rows
+        ? `${out.rows} entr${out.rows === 1 ? 'y' : 'ies'} for ${year}. The spreadsheets open in Excel, Numbers or Google Sheets.`
+        : `Nothing bought or sold is recorded for ${year}.`)
+    } catch (e) {
+      setError((e as Error).message)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <section className="tax-year">
+      <h2 className="section">For taxes</h2>
+      <p className="hint">
+        Every purchase and sale in a year — with or without a receipt photo —
+        in a spreadsheet, each marked with the Schedule F line it usually goes
+        on, plus totals by line. For doing your own taxes, or to hand to your
+        tax preparer.
+      </p>
+      <div className="pair">
+        {years.length > 1 && (
+          <label className="field">
+            <span>Year</span>
+            <select value={year} onChange={(e) => setPicked(Number(e.target.value))}>
+              {years.map((y) => <option key={y} value={y}>{y}</option>)}
+            </select>
+          </label>
+        )}
+      </div>
+      <button className="primary" disabled={busy} onClick={run}>
+        {busy ? 'Preparing…' : `Download ${year} for taxes`}
+      </button>
+      {note && <p className="notice">{note}</p>}
+      {error && <p className="error">{error}</p>}
+      <h2 className="section">Receipt photos</h2>
+    </section>
+  )
+}
+
 export function Receipts() {
+  return (
+    <>
+      <ForTaxes />
+      <ReceiptList />
+    </>
+  )
+}
+
+function ReceiptList() {
   const { data: years, loading } = useAsync(() => receiptYears(), [])
   // The newest year starts open. Folded shut, the tab was a lone "2026 ▸"
   // that read as "no receipts here" to someone who had just scanned three —
@@ -47,6 +120,7 @@ export function Receipts() {
 function Year({ year, open, onToggle }: {
   year: number; open: boolean; onToggle: () => void
 }) {
+  const timeZone = useFarmTimezone()
   // Only loads a year's list once it's actually opened — a farm with eight
   // years of history shouldn't query all eight to render eight headings.
   const { data, loading } = useAsync(
@@ -102,7 +176,7 @@ function Year({ year, open, onToggle }: {
               <ul className="receipt-list">
                 {data.map((r) => (
                   <ReceiptRow key={r.id} id={r.id} local={r.local}
-                    date={r.timestamp.slice(0, 10)}
+                    date={farmDate(r.timestamp, timeZone)}
                     name={r.purchase_name}
                     supplier={r.supplier}
                     amount={r.amount} />

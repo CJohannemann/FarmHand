@@ -1,9 +1,12 @@
 import { supabase } from './supabase'
 import { applying } from '../db/client'
 import {
-  getFarmName, putReceiptData, receiptData, receiptsForYear, type ReceiptForExport,
+  getFarmName, putReceiptData, receiptData, receiptsForYear, yearMoney, type ReceiptForExport,
 } from '../db/queries'
 import { base64ToBytes, csvField, makeZip, safeFileName } from './zip'
+import { farmDate } from './farmYear'
+import { getFarmTimezone } from './weather'
+import { lineTotals, taxRows } from './taxYear'
 
 /**
  * The on-demand half of receipt storage.
@@ -68,6 +71,7 @@ export async function exportYear(
   onProgress?: (p: ExportProgress) => void,
 ): Promise<YearExport> {
   const rows = await receiptsForYear(year)
+  const timeZone = await getFarmTimezone()
   const entries: { name: string; data: Uint8Array; modified?: Date }[] = []
   const csv: string[] = ['date,supplier,item,amount,file,note']
   const seen = new Map<string, number>()
@@ -75,7 +79,9 @@ export async function exportYear(
 
   for (const [i, r] of rows.entries()) {
     onProgress?.({ done: i, total: rows.length })
-    const date = r.timestamp.slice(0, 10)
+    // The farm's date, so a receipt from New Year's Eve evening is dated
+    // the 31st, matching the year it's filed under.
+    const date = farmDate(r.timestamp, timeZone)
     const data = await fetchReceiptData(r.id)
 
     let filename = ''
@@ -112,6 +118,70 @@ export async function exportYear(
     bytes: makeZip(entries),
     included: entries.length - 1,
     missing,
+  }
+}
+
+/**
+ * A year's money for taxes, in one ZIP for whoever does the return:
+ *
+ *   money-in-and-out-<year>.csv  every purchase and sale, receipt or not,
+ *                                with its suggested Schedule F line
+ *   totals-by-schedule-f-<year>.csv  those added up by line
+ *   read-me.txt                  what the columns mean, and that the lines
+ *                                are suggestions to confirm
+ *
+ * The receipt images stay in their own export (exportYear): this is the
+ * list a preparer works from; that is the paper behind it.
+ */
+export async function exportTaxYear(year: number): Promise<{ filename: string; bytes: Uint8Array; rows: number }> {
+  const timeZone = await getFarmTimezone()
+  const rows = taxRows(await yearMoney(year), (t) => farmDate(t, timeZone))
+  const money = (n: number) => n.toFixed(2)
+  const csv = (lines: string[][]) =>
+    new TextEncoder().encode('\ufeff' + lines.map((l) => l.map(csvField).join(',')).join('\r\n') + '\r\n')
+
+  const ledger = [
+    ['Date', 'In or out', 'Amount', 'What', 'Kind', 'Schedule F (suggested)', 'Store or buyer', 'Project', 'Receipt photo', 'Notes'],
+    ...rows.map((r) => [r.date, r.direction, money(r.amount), r.what, r.kind, r.line, r.party, r.project, r.receipt, r.notes]),
+  ]
+  const totals = lineTotals(rows)
+  const sum = (d: 'In' | 'Out') => rows.filter((r) => r.direction === d).reduce((t, r) => t + r.amount, 0)
+  const summary = [
+    ['In or out', 'Schedule F (suggested)', 'Total', 'Entries'],
+    ...totals.map((t) => [t.direction, t.line, money(t.total), String(t.count)]),
+    [],
+    ['In', 'All money in', money(sum('In')), String(rows.filter((r) => r.direction === 'In').length)],
+    ['Out', 'All money out', money(sum('Out')), String(rows.filter((r) => r.direction === 'Out').length)],
+    ['', 'Net', money(sum('In') - sum('Out')), ''],
+  ]
+  const readMe = [
+    `Farm money for ${year}, from Farm Hand Manager.`,
+    '',
+    `money-in-and-out-${year}.csv — every purchase and sale recorded in ${year}, one per row,`,
+    'whether or not a receipt was photographed. Opens in Excel, Numbers or Google Sheets.',
+    `totals-by-schedule-f-${year}.csv — the same, added up by Schedule F line.`,
+    '',
+    'Schedule F (suggested): the line of IRS Schedule F (Profit or Loss From Farming) that',
+    'each entry usually goes on, worked out from its kind. These are suggestions to confirm,',
+    'not tax advice. Entries marked "ask your preparer" depend on things the app can\'t know:',
+    'whether an animal was bought to resell or to keep for breeding, whether building supplies',
+    'repaired something or built something new, and whether equipment is depreciated.',
+    '',
+    'Receipt photo: Yes means a photo is attached in the app. The images themselves are in',
+    `the separate "Export ${year} for taxes" receipts ZIP under Analytics > Receipts.`,
+    '',
+    'Dates are the farm\'s own date, so a sale late on December 31st is in this year.',
+  ].join('\r\n')
+
+  const slug = await farmSlug()
+  return {
+    filename: `${slug}-taxes-${year}.zip`,
+    rows: rows.length,
+    bytes: makeZip([
+      { name: `money-in-and-out-${year}.csv`, data: csv(ledger) },
+      { name: `totals-by-schedule-f-${year}.csv`, data: csv(summary) },
+      { name: 'read-me.txt', data: new TextEncoder().encode(readMe + '\r\n') },
+    ]),
   }
 }
 

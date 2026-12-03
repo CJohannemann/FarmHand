@@ -1,6 +1,8 @@
 import { db } from './client'
 import { renamedMemberName } from '../lib/grouping'
 import { measureForUnit } from '../lib/units'
+import { farmYearSql, yearShiftModifier } from '../lib/farmYear'
+import type { MoneyRow } from '../lib/taxYear'
 import { saleCosts, shareLabel, weightSalePrice, type AnimalCost, type CostAnimal, type CostLogRow, type CostLot } from '../lib/saleCost'
 import { purchaseKindChange, purchaseLogName } from '../lib/purchaseKinds'
 import { MERGE_NAME_SQL, NAME_USAGE_SQL, type NameKind } from './namesSql'
@@ -462,10 +464,10 @@ export async function recentLogs(
       where l.deleted_at is null and l.status <> 'planned' and l.type <> 'weight'
         and l.farm_id = (select id from active_farm)
         and ($2 is null or l.timestamp >= $2)
-        and ($3 is null or substr(l.timestamp, 1, 4) = $3)
+        and ($3 is null or ${farmYearSql('l.timestamp', '$4')} = $3)
       order by l.timestamp desc, l.created_at desc
       limit $1`,
-    [limit, since, year != null ? String(year) : null],
+    [limit, since, year != null ? String(year) : null, await farmYearShift()],
   )
   return rows
 }
@@ -569,14 +571,24 @@ export async function searchableLogs(limit = 4000): Promise<SearchableLog[]> {
  * and Receipts already do, rather than a fixed lookback window that quietly
  * stops reaching a farm's early history once enough years pass.
  */
+/** The modifier that puts a timestamp on the farm's clock for its year — see lib/farmYear.ts. */
+async function farmYearShift(): Promise<string> {
+  const pg = await db()
+  const { rows } = await pg.query<{ timezone: string | null }>(
+    `select timezone from farm where id = (select id from active_farm)`,
+  )
+  return yearShiftModifier(rows[0]?.timezone || Intl.DateTimeFormat().resolvedOptions().timeZone)
+}
+
 export async function logYears(): Promise<number[]> {
   const pg = await db()
   const { rows } = await pg.query<{ y: string }>(
-    `select distinct substr(l.timestamp, 1, 4) as y
+    `select distinct ${farmYearSql('l.timestamp', '$1')} as y
        from log l
       where l.deleted_at is null and l.status <> 'planned' and l.type <> 'weight'
         and l.farm_id = (select id from active_farm)
       order by y desc`,
+    [await farmYearShift()],
   )
   return rows.map((r) => Number(r.y)).filter((y) => Number.isFinite(y))
 }
@@ -2424,15 +2436,53 @@ export async function putReceiptData(id: string, data: string): Promise<void> {
   )
 }
 
+/**
+ * Every purchase and every sale in a year on the farm's clock, receipt or
+ * not, with what it was and who it was with — lib/taxYear.ts turns these
+ * into the "for taxes" spreadsheet. Only money that actually moved: a
+ * purchase or sale with a price, and stock sold out of Stores. Not a
+ * harvest's worth (what it's charged at when fed), which is no money in.
+ */
+export async function yearMoney(year: number): Promise<MoneyRow[]> {
+  const pg = await db()
+  const { rows } = await pg.query<MoneyRow & { has_receipt: number }>(
+    `select l.timestamp, l.type, l.name, l.notes,
+            (select sum(q.value) from quantity q where q.log_id = l.id
+               and q.deleted_at is null and q.measure = 'price') as amount,
+            a.name as item, a.type as "itemType",
+            coalesce(a.attributes->>'material', a.attributes->>'species', a.attributes->>'kind') as kind,
+            a.attributes->>'origin' as origin,
+            case when l.type = 'purchase' then a.attributes->>'supplier'
+                 else l.attributes->>'buyer' end as party,
+            (select pr.name from asset pr where pr.id = l.attributes->>'project_id') as project,
+            exists (select 1 from receipt r where r.log_id = l.id and r.deleted_at is null) as has_receipt
+       from log l
+       left join asset a on a.id = (select la.asset_id from log_asset la
+                                     where la.log_id = l.id and la.role = 'subject' limit 1)
+      where l.deleted_at is null and l.status = 'done'
+        and l.farm_id = (select id from active_farm)
+        and (l.type in ('purchase', 'sale')
+             or (l.type = 'disposition'
+                 and coalesce(l.attributes->>'disposition', l.name) in ('sold', 'Sold')))
+        and ${farmYearSql('l.timestamp', '$2')} = $1
+        and exists (select 1 from quantity q where q.log_id = l.id
+                      and q.deleted_at is null and q.measure = 'price')
+      order by l.timestamp`,
+    [String(year), await farmYearShift()],
+  )
+  return rows.map((r) => ({ ...r, amount: Number(r.amount), hasReceipt: Number(r.has_receipt) > 0 }))
+}
+
 /** Calendar years that have at least one receipt, newest first. */
 export async function receiptYears(): Promise<number[]> {
   const pg = await db()
   const { rows } = await pg.query<{ y: string }>(
-    `select distinct substr(l.timestamp, 1, 4) as y
+    `select distinct ${farmYearSql('l.timestamp', '$1')} as y
        from receipt r join log l on l.id = r.log_id
       where r.deleted_at is null and l.deleted_at is null
         and r.farm_id = (select id from active_farm)
       order by y desc`,
+    [await farmYearShift()],
   )
   return rows.map((r) => Number(r.y)).filter((y) => Number.isFinite(y))
 }
@@ -2464,9 +2514,9 @@ export async function receiptsForYear(year: number): Promise<ReceiptForExport[]>
        join log l on l.id = r.log_id
       where r.deleted_at is null and l.deleted_at is null
         and r.farm_id = (select id from active_farm)
-        and substr(l.timestamp, 1, 4) = $1
+        and ${farmYearSql('l.timestamp', '$2')} = $1
       order by l.timestamp`,
-    [String(year)],
+    [String(year), await farmYearShift()],
   )
   return rows.map((r) => ({ ...r, local: Number(r.local) > 0 }))
 }
