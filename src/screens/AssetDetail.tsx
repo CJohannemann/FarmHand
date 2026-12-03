@@ -1018,14 +1018,30 @@ function InputForm({
   onClose: () => void
 }) {
   const [kind, setKind] = useState('')
-  const [lot, setLot] = useState('')
-  const [used, setUsed] = useState('')
+  // What came out of Stores: as many as the job used — an oil change is
+  // the oil AND the filter. The last row stays empty, ready for the next.
+  const [uses, setUses] = useState<{ lot: string; used: string }[]>([{ lot: '', used: '' }])
   const [cost, setCost] = useState('')
   const [hours, setHours] = useState('')
   const [notes, setNotes] = useState('')
   const { data: kinds } = useAsync(() => listTerms(vocabulary), [vocabulary])
   const { data: lots } = useAsync(() => lotBalances(), [])
-  const selected = lots?.find((l) => l.id === lot)
+  const chosen = uses.filter((u) => u.lot)
+  // A vet visit draws on medicine and mineral. Maintenance draws on
+  // whatever the farm keeps for its machines — parts and fuel, and oil or
+  // grease under whatever kind it was bought as — so anything in Stores
+  // but feed and what the farm itself produced.
+  const NOT_FOR_MACHINES = ['Feed', 'Hay', 'Mineral', 'Medicine', 'Eggs', 'Meat', 'Milk', 'Honey', 'Produce', 'Seed']
+  const pickable = vocabulary === 'treatment' ? ['Medicine', 'Mineral']
+    : [...new Set([...['Parts', 'Fuel'], ...(lots ?? []).map((l) => l.material ?? '')
+        .filter((m) => m && !NOT_FOR_MACHINES.includes(m))])]
+  const setUse = (i: number, lotId: string) => {
+    const l = lots?.find((x) => x.id === lotId)
+    // A counted thing starts at one — the filter on hand, used.
+    const counted = !!l && measureForUnit(l.unit) === 'count' && Number(l.remaining) > 0
+    const next = uses.map((u, x) => (x === i ? { lot: lotId, used: counted ? String(Math.min(1, Number(l!.remaining))) : '' } : u))
+    setUses(next)
+  }
   const timeZone = useFarmTimezone()
 
   // Service intervals are set per kind ("oil every 100 hrs"), so what matters
@@ -1038,22 +1054,23 @@ function InputForm({
   )
 
   const save = async () => {
-    const lotId = lot || (hasNumericValue(cost)
-      ? await createPurchase({
-          material: kind, name: kind, cost: Number(cost), origin: 'service',
-        })
-      : undefined)
+    // Nothing from Stores but a price: a flat bill (a vet visit, a shop
+    // repair), recorded as its own service purchase and charged whole.
+    const billed = chosen.length === 0 && hasNumericValue(cost)
+      ? await createPurchase({ material: kind, name: kind, cost: Number(cost), origin: 'service' })
+      : undefined
     await createLog({
       type: 'input_application',
       name: kind,
       notes: notes.trim() || undefined,
       assets: [
         { id: asset.id, role: 'subject' },
-        ...(lotId ? [{
-          id: lotId, role: 'input' as const,
-          amount: lot && Number(used) > 0 ? Number(used) : undefined,
-          unit: lot ? selected?.unit : undefined,
-        }] : []),
+        ...chosen.map((u) => ({
+          id: u.lot, role: 'input' as const,
+          amount: Number(u.used) > 0 ? Number(u.used) : undefined,
+          unit: lots?.find((l) => l.id === u.lot)?.unit ?? undefined,
+        })),
+        ...(billed ? [{ id: billed, role: 'input' as const }] : []),
       ],
       quantities: hasNumericValue(hours)
         ? [{ measure: 'hours', value: Number(hours), unit: 'hr' }]
@@ -1107,23 +1124,47 @@ function InputForm({
         </label>
       )}
 
-      <AssetSelect value={lot} onChange={setLot} types={['lot']}
-        materials={vocabulary === 'treatment' ? ['Medicine', 'Mineral'] : ['Parts', 'Fuel']}
-        label="From stores? (optional)" />
+      {uses.map((u, i) => {
+        const sel = lots?.find((l) => l.id === u.lot)
+        return (
+          <div key={i} className="from-stores">
+            <AssetSelect value={u.lot} onChange={(v) => setUse(i, v)} types={['lot']}
+              materials={pickable}
+              label={i === 0 ? 'From stores? (optional)' : 'And from stores'} />
+            {u.lot && (
+              <label className="field">
+                <span>Quantity ({sel?.unit ?? 'used'}, optional)</span>
+                <input type="number" inputMode="decimal" min="0" value={u.used}
+                  onChange={onNumericChange((v: string) => setUses(uses.map((x, j) => (j === i ? { ...x, used: v } : x))))}
+                  onWheel={ignoreScrollOnNumberInput}
+                  onKeyDown={ignoreArrowKeysOnNumberInput} placeholder="1" />
+                {sel && (
+                  <small className="hint">
+                    {formatQty(sel.remaining)} {sel.unit} on hand
+                    {uses.length > 1 && (
+                      <>
+                        {' · '}
+                        <button type="button" className="linkish"
+                          onClick={() => setUses(uses.length > 1 ? uses.filter((_, j) => j !== i) : [{ lot: '', used: '' }])}>
+                          Remove
+                        </button>
+                      </>
+                    )}
+                  </small>
+                )}
+              </label>
+            )}
+          </div>
+        )
+      })}
+      {uses.every((u) => u.lot) && (
+        <button type="button" className="linkish" style={{ marginBottom: '1rem' }}
+          onClick={() => setUses([...uses, { lot: '', used: '' }])}>
+          + Something else from stores
+        </button>
+      )}
 
-      {lot ? (
-        <label className="field">
-          <span>Quantity ({selected?.unit ?? 'used'}, optional)</span>
-          <input type="number" inputMode="decimal" min="0" value={used}
-            onChange={onNumericChange(setUsed)} onWheel={ignoreScrollOnNumberInput}
-            onKeyDown={ignoreArrowKeysOnNumberInput} placeholder="5" />
-          {selected && (
-            <small className="hint">
-              {formatQty(selected.remaining)} {selected.unit} on hand
-            </small>
-          )}
-        </label>
-      ) : (
+      {chosen.length === 0 && (
         <label className="field">
           <span>What did it cost ($, optional)</span>
           <input type="number" inputMode="decimal" min="0" value={cost}

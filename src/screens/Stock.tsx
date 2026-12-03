@@ -254,7 +254,9 @@ export function Stock({ openAssetId, onOpened }: {
       <AssetDetail
         asset={fresh}
         onBack={() => setStack(stack.slice(0, -1))}
-        onChanged={reload}
+        // reloadAll, not just the asset list: a maintenance or vet record
+        // draws on Stores, and Stores kept showing what was there before.
+        onChanged={reloadAll}
         onSelect={(a) => setStack([...stack, a])}
       />
     )
