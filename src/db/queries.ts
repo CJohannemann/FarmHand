@@ -904,6 +904,55 @@ export async function serviceCostFor(logId: string): Promise<ServiceCost | null>
   return r ? { purchaseLogId: r.purchase_log_id, value: r.value, unit: r.unit } : null
 }
 
+/** One thing a record drew from Stores — see inputsFor. */
+export interface LogInput {
+  assetId: string
+  name: string
+  material: string | null
+  amount: number | null
+  unit: string | null
+}
+
+/**
+ * What a feeding, vet visit or maintenance record used from Stores: each
+ * lot and how much of it. Leaves out the one-off service lot a flat bill
+ * is charged through — that one is edited as the record's Cost (see
+ * serviceCostFor).
+ */
+export async function inputsFor(logId: string): Promise<LogInput[]> {
+  const pg = await db()
+  const { rows } = await pg.query<LogInput>(
+    `select la.asset_id as "assetId", a.name, a.attributes->>'material' as material,
+            la.amount, la.unit
+       from log_asset la
+       join asset a on a.id = la.asset_id and a.farm_id = (select id from active_farm)
+      where la.log_id = $1 and la.role = 'input'
+        and coalesce(a.attributes->>'origin', '') <> 'service'
+      order by a.name`,
+    [logId],
+  )
+  return rows
+}
+
+/**
+ * Sets how much of a lot a record used, adding the lot to the record if it
+ * wasn't on it — a filter forgotten when the oil change was logged. Both
+ * sync: an insert or an update of a log_asset row is pushed like any other
+ * (see the sync_log_asset_* triggers). Taking a lot off a record is not
+ * offered: log_asset has no deleted_at, so a removal would never reach the
+ * server or the other phones.
+ */
+export async function setInputAmount(
+  logId: string, assetId: string, amount: number | null, unit: string | null,
+): Promise<void> {
+  const pg = await db()
+  await pg.query(
+    `insert into log_asset (log_id, asset_id, role, amount, unit) values ($1, $2, 'input', $3, $4)
+     on conflict (log_id, asset_id, role) do update set amount = excluded.amount, unit = excluded.unit`,
+    [logId, assetId, amount, unit],
+  )
+}
+
 /**
  * Sets or clears a lot's category after the fact — attributes replace
  * wholesale (see updateAsset), so this reads the row first rather than
