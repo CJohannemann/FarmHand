@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react'
 import { useAsync } from '../lib/useAsync'
 import {
-  addReceipt, CATEGORIZABLE_MATERIALS, deleteLog, listTerms, purchaseLotFor, quantitiesFor,
+  addReceipt, CATEGORIZABLE_MATERIALS, deleteLog, inputsFor, listTerms, lotBalances, purchaseLotFor, quantitiesFor,
+  setInputAmount,
   receiptsForLog, saleTermsFor, serviceCostFor, setLotCategory, setQuantity, setSaleByWeight,
   setSalePrice, purchaseProjectFor, setPurchaseItem, setPurchasesProject,
   stampEdited, updateLog,
@@ -10,8 +11,10 @@ import { shareLabel, weightSalePrice } from '../lib/saleCost'
 import type { LogWithDetail, Measure } from '../db/types'
 import type { PreparedImage } from '../lib/image'
 import {
-  formatMoney, hasNumericValue, ignoreArrowKeysOnNumberInput, ignoreScrollOnNumberInput, sanitizeNumeric,
+  formatMoney, formatQty, hasNumericValue, ignoreArrowKeysOnNumberInput, ignoreScrollOnNumberInput, sanitizeNumeric,
 } from '../lib/numeric'
+import { measureForUnit } from '../lib/units'
+import { AssetSelect } from './AssetSelect'
 import { ReceiptCapture } from './ReceiptCapture'
 import { ImageViewer } from './ImageViewer'
 import { NEW_PROJECT, ProjectSelect, resolveProject } from './ProjectSelect'
@@ -123,6 +126,19 @@ export function EditLog({
     [log.id, log.type],
   )
   const [cost, setCost] = useState('')
+
+  // What a feeding, vet visit or maintenance record used from Stores, and
+  // how much of each — editable, and more can be added (the filter
+  // forgotten when the oil change was logged). Not removable: see
+  // setInputAmount for why a removal couldn't sync.
+  const usesStores = log.type === 'input_application'
+  const inputs = useAsync(
+    () => (usesStores ? inputsFor(log.id) : Promise.resolve([])), [log.id, usesStores],
+  )
+  const stores = useAsync(() => (usesStores ? lotBalances() : Promise.resolve([])), [usesStores])
+  const [inputEdits, setInputEdits] = useState<Record<string, string>>({})
+  const [added, setAdded] = useState<{ lot: string; used: string }[]>([])
+  const onRecord = new Set((inputs.data ?? []).map((i) => i.assetId))
   useEffect(() => {
     setCost(serviceCost.data ? String(serviceCost.data.value) : '')
   }, [serviceCost.data])
@@ -213,6 +229,21 @@ export function EditLog({
       await setPurchaseItem(log.id, lot.data.assetId, {
         item: lotName.trim() || lot.data.name, kind: kind || lot.data.material || '',
       })
+      changed = true
+    }
+    for (const it of inputs.data ?? []) {
+      const raw = inputEdits[it.assetId]
+      if (raw === undefined) continue
+      const next = hasNumericValue(raw) ? Number(raw) : null
+      if (next !== (it.amount == null ? null : Number(it.amount))) {
+        await setInputAmount(log.id, it.assetId, next, it.unit)
+        changed = true
+      }
+    }
+    for (const a of added) {
+      if (!a.lot || onRecord.has(a.lot)) continue
+      const lotRow = (stores.data ?? []).find((l) => l.id === a.lot)
+      await setInputAmount(log.id, a.lot, Number(a.used) > 0 ? Number(a.used) : null, lotRow?.unit ?? null)
       changed = true
     }
     if (serviceCost.data && hasNumericValue(cost)
@@ -391,9 +422,60 @@ export function EditLog({
         </>
       )}
 
+      {usesStores && ((inputs.data ?? []).length > 0 || (stores.data ?? []).length > 0) && (
+        <>
+          <h2 className="section">Used from stores</h2>
+          {(inputs.data ?? []).map((it) => (
+            <label className="field" key={it.assetId}>
+              <span>{it.name}{it.unit ? ` (${it.unit})` : ''}</span>
+              <input type="number" inputMode="decimal" min="0"
+                value={inputEdits[it.assetId] ?? (it.amount == null ? '' : String(it.amount))}
+                placeholder="amount not recorded"
+                onChange={(e) => setInputEdits({ ...inputEdits, [it.assetId]: sanitizeNumeric(e.target.value) })}
+                onWheel={ignoreScrollOnNumberInput} onKeyDown={ignoreArrowKeysOnNumberInput} />
+            </label>
+          ))}
+          {added.map((a, i) => {
+            const sel = (stores.data ?? []).find((l) => l.id === a.lot)
+            const counted = !!sel && measureForUnit(sel.unit) === 'count'
+            return (
+              <div key={i}>
+                <AssetSelect value={a.lot} types={['lot']} label="And from stores"
+                  onChange={(v) => {
+                    const l = (stores.data ?? []).find((x) => x.id === v)
+                    const one = !!l && measureForUnit(l.unit) === 'count' && Number(l.remaining) > 0
+                    setAdded(added.map((x, j) => (j === i ? { lot: v, used: one ? '1' : '' } : x)))
+                  }} />
+                {a.lot && (
+                  <label className="field">
+                    <span>Quantity ({sel?.unit ?? 'used'}, optional)</span>
+                    <input type="number" inputMode="decimal" min="0" value={a.used} placeholder={counted ? '1' : ''}
+                      onChange={(e) => setAdded(added.map((x, j) => (j === i ? { ...x, used: sanitizeNumeric(e.target.value) } : x)))}
+                      onWheel={ignoreScrollOnNumberInput} onKeyDown={ignoreArrowKeysOnNumberInput} />
+                    {sel && <small className="hint">{formatQty(Number(sel.remaining))} {sel.unit} on hand</small>}
+                  </label>
+                )}
+              </div>
+            )
+          })}
+          {added.every((a) => a.lot) && (
+            <button type="button" className="linkish" style={{ marginBottom: '1rem' }}
+              onClick={() => setAdded([...added, { lot: '', used: '' }])}>
+              + Something else from stores
+            </button>
+          )}
+          {(inputs.data ?? []).length > 0 && (
+            <p className="hint">
+              To take something off this record, delete it and log it again —
+              a removal wouldn't reach your other phones.
+            </p>
+          )}
+        </>
+      )}
+
       {(qtys.data ?? []).filter((q) => !(salePriced && isWeightPricedQty(q))).map((q) => (
         <label className="field" key={q.id}>
-          <span>{q.label ?? q.measure} ({q.unit})</span>
+          <span>{q.measure === 'hours' ? 'Hour meter' : q.label ?? q.measure} ({q.unit})</span>
           <input
             type="number" inputMode="decimal" min="0"
             value={edited[q.id] ?? String(q.value)}
