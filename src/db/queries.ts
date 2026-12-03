@@ -433,7 +433,11 @@ export async function recentLogs(
             (select group_concat(a.name, ', ' order by a.name)
                from log_asset la join asset a on a.id = la.asset_id
               where la.log_id = l.id and la.role = 'input') as uses,
-            (select group_concat(printf('%.10g', q.value) || ' ' || q.unit, ', ')
+            -- A harvest's price is what it's worth when fed (createHarvest's
+            -- value), not money in: "worth 27 USD", so it doesn't read as a sale.
+            (select group_concat(
+                      case when l.type = 'harvest' and q.measure = 'price' then 'worth ' else '' end
+                      || printf('%.10g', q.value) || ' ' || q.unit, ', ')
                from quantity q where q.log_id = l.id
                  and q.deleted_at is null) as summary,
             -- A service lot (a vet visit, a repair) carries a price and
@@ -1069,6 +1073,36 @@ export async function createHarvest(input: {
   }
   if (input.endsSource && input.sourceId) await archiveAsset(input.sourceId, 'harvested')
   return outId
+}
+
+/**
+ * The worth per unit put on the last harvest of this material that had
+ * one — so the morning's milk or a week's picking starts at what was used
+ * last time rather than asking again. From that source when one is given.
+ * null when nothing of this kind has been given a worth yet.
+ */
+export async function lastHarvestWorth(material: string, sourceId?: string | null): Promise<number | null> {
+  const pg = await db()
+  const { rows } = await pg.query<{ price: number; amount: number }>(
+    `select (select sum(q.value) from quantity q where q.log_id = h.id and q.deleted_at is null
+              and q.measure = 'price') as price,
+            (select sum(q.value) from quantity q where q.log_id = h.id and q.deleted_at is null
+              and q.measure <> 'price') as amount
+       from log h
+       join log_asset lo on lo.log_id = h.id and lo.role = 'output'
+       join asset a on a.id = lo.asset_id and a.attributes->>'material' = $1
+      where h.type = 'harvest' and h.deleted_at is null
+        and h.farm_id = (select id from active_farm)
+        and ($2 is null or exists (select 1 from log_asset ls where ls.log_id = h.id
+                                     and ls.role = 'subject' and ls.asset_id = $2))
+        and exists (select 1 from quantity q where q.log_id = h.id and q.deleted_at is null
+                      and q.measure = 'price')
+      order by h.timestamp desc
+      limit 1`,
+    [material, sourceId ?? null],
+  )
+  const r = rows[0]
+  return r && Number(r.amount) > 0 ? Number(r.price) / Number(r.amount) : null
 }
 
 /**

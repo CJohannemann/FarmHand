@@ -2,7 +2,7 @@ import { useMemo, useRef, useState, type ReactNode } from 'react'
 import { useSave } from '../lib/useSave'
 import { useAsync } from '../lib/useAsync'
 import {
-  archiveAsset, assetCosts, childAssets, raisedCost, saleSummary, type SaleSummary, createAsset, createHarvest, createLog,
+  archiveAsset, assetCosts, childAssets, lastHarvestWorth, raisedCost, saleSummary, type SaleSummary, createAsset, createHarvest, createLog,
   createPurchase, findOrCreateExternalParent, getAsset, lastServiceHours, listContacts,
   listTerms, logsForAsset, lotBalances, offspringOf, sellAsset, updateAsset,
   productionHistory, weightHistory, type AssetEvent,
@@ -491,7 +491,12 @@ export function AssetDetail({
         <HarvestForm
           asset={asset}
           endsSource={sheet === 'pull'}
-          fieldCosts={asset.type === 'land' && c ? { inputCost: c.inputCost, outputAmount: c.outputAmount } : undefined}
+          // A field's hay is priced off what was put on it; a planting's
+          // off that and anything bought for it (transplants). An animal's
+          // costs (its purchase, its feed) are no guide to its milk.
+          costSoFar={(asset.type === 'land' || asset.type === 'planting') && c
+            ? { cost: c.inputCost + (asset.type === 'land' ? 0 : c.purchaseCost), outputAmount: c.outputAmount }
+            : undefined}
           onClose={() => setSheet(null)}
           onDone={refresh}
         />
@@ -806,25 +811,37 @@ function defaultProduct(
   return { material: 'Milk', unit: 'gal', label: 'Milk' }
 }
 
-function HarvestForm({ asset, endsSource, fieldCosts, onDone, onClose }: {
+function HarvestForm({ asset, endsSource, costSoFar, onDone, onClose }: {
   asset: Asset; endsSource: boolean; onDone: () => void; onClose: () => void
-  /** A field's costs so far, for what a bale off it is worth (hay only). */
-  fieldCosts?: { inputCost: number; outputAmount: number }
+  /** What a field or planting has cost so far, and how much has come off
+   * it — the starting point for what a unit off it is worth. */
+  costSoFar?: { cost: number; outputAmount: number }
 }) {
   const guess = defaultProduct(asset, endsSource, producibleMaterial(asset))
   const [name, setName] = useState(guess.label)
   const [material, setMaterial] = useState(guess.material)
   const [unit, setUnit] = useState(guess.unit)
   const [amount, setAmount] = useState('')
-  // What one bale off the farm's own field is worth when it's fed — so
-  // feeding it charges the animals the way bought hay does. Starts at what
-  // the field has cost per bale so far, this cutting included; the owner
-  // can put in what a bale would sell for instead. One number per cutting.
-  const cutting = asset.type === 'land'
+  // What one unit of what the farm grew is worth when it's fed — a bale of
+  // its own hay, a bushel of its own oats, cull squash to the pigs, a
+  // gallon of milk to the calves — so feeding it charges the animals the
+  // way bought feed does. Starts at what the field or planting has cost
+  // per unit so far, this harvest included; the owner can put in what one
+  // would sell for instead. One number per harvest. Not on eggs or honey
+  // (rarely fed) or meat (never).
+  const cutting = asset.type === 'land' || asset.type === 'planting'
+    || (!endsSource && producibleMaterial(asset) === 'milk')
   const [worth, setWorth] = useState<string | null>(null)
-  const sofar = fieldCosts && fieldCosts.inputCost > 0 && Number(amount) > 0
-    ? fieldCosts.inputCost / (fieldCosts.outputAmount + Number(amount)) : null
-  const worthShown = worth ?? (sofar != null ? sofar.toFixed(2) : '')
+  const sofar = costSoFar && costSoFar.cost > 0 && Number(amount) > 0
+    ? costSoFar.cost / (costSoFar.outputAmount + Number(amount)) : null
+  // With nothing to work it out from (milk, a bed nothing was applied to),
+  // what was used last time for this source.
+  const last = useAsync(
+    () => (cutting ? lastHarvestWorth(material, asset.id) : Promise.resolve(null)),
+    [cutting, material, asset.id],
+  )
+  const fallback = sofar ?? last.data
+  const worthShown = worth ?? (fallback != null ? fallback.toFixed(2) : '')
   const { data: materials } = useAsync(() => listTerms('material'), [])
   const { data: units } = useAsync(() => listTerms('unit'), [])
 
@@ -909,10 +926,14 @@ function HarvestForm({ asset, endsSource, fieldCosts, onDone, onClose }: {
             placeholder="55" />
           <small className="hint">
             What one is charged at when it's fed.{' '}
-            {sofar != null
-              ? `${asset.name} has cost ${formatMoney(sofar)} per ${unit.toLowerCase()} so far, counting this cutting; put in what one would sell for, if that's fairer.`
-              : 'Nothing has been applied to this field yet — put in what one would sell for, or leave it blank to feed it at no cost.'}
-            {Number(worthShown) > 0 && Number(amount) > 0 && ` This cutting: ${formatMoney(Number(worthShown) * Number(amount))}.`}
+            {sofar == null && last.data != null
+              ? 'The same as last time; put in what one would sell for, if that has changed.'
+              : sofar != null
+              ? `${asset.name} has cost ${formatMoney(sofar)} per ${unit.toLowerCase()} so far, counting this ${asset.type === 'land' ? 'cutting' : 'harvest'}; put in what one would sell for, if that's fairer.`
+              : asset.type === 'land' || asset.type === 'planting'
+                ? `Nothing has been applied to ${asset.name} yet — put in what one would sell for, or leave it blank to feed it at no cost.`
+                : 'Put in what one would sell for, or leave it blank to feed it at no cost.'}
+            {Number(worthShown) > 0 && Number(amount) > 0 && ` All of it: ${formatMoney(Number(worthShown) * Number(amount))}.`}
           </small>
         </label>
       )}

@@ -203,7 +203,8 @@ export function saleCosts(
     // nothing that is still on the books.
     const marked = lot.category === species && FEED_MATERIALS.includes(lot.material ?? '')
       && lot.price != null
-    const isFeed = FEED_MATERIALS.includes(lot.material ?? '')
+    // The farm's own milk or produce fed out counts as feed too.
+    const isFeed = FEED_MATERIALS.includes(lot.material ?? '') || ['Milk', 'Produce'].includes(lot.material ?? '')
     if (marked) { markedSpend += price; markedCount++ }
     const d = draws.get(lot.id)
 

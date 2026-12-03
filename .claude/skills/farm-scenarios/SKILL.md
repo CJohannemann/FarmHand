@@ -80,6 +80,10 @@ each change against every one of these.
     field gives a cost per bale (purchase price of the land left out).
     Each cutting carries a "worth per bale" (the field's cost so far, or
     a market price), and feeding that hay charges the animals at it.
+    The same "worth per …" is on every planting harvest and on milk (cow
+    page and Today's Milk/Pick buttons, remembering the last one), and
+    Feed offers the farm's own milk and produce, so grain, cull produce
+    and milk fed to animals cost them something too.
     (Crops 13–17: "Apply" on a planting or field puts seed, fertilizer,
     compost, lime, mulch or a spray on it from Stores, so a crop's cost
     is counted. Still thin: no spraying records beyond that, no yields per

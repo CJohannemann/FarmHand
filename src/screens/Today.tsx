@@ -3,6 +3,7 @@ import { useSave } from '../lib/useSave'
 import { useAsync } from '../lib/useAsync'
 import {
   CATEGORIZABLE_MATERIALS, createHarvest, createLog, createPurchase, createTerm, expectedBirths, heatRecords,
+  lastHarvestWorth,
   listAssets, listContacts, listTerms, lotBalances, lotIsUsedUp, plannedLogs, recentLogs,
   completeWeightSale, nameUsage, pendingWeightSales, recordDisposition, sellAsset, setLotCategory,
   type LotBalance, type WeightSale, type WeightSalePart,
@@ -304,6 +305,18 @@ function ProduceForm({ spec, onDone, onClose }: FormProps & { spec: HarvestSpec 
     spec.kind === 'honey' ? 'honey' as const :
     undefined
 
+  // Milk fed to the calves, cull produce to the pigs: what one unit is
+  // worth when it's fed, so it costs them something. Optional, and it
+  // starts at what was used last time, so the daily milking doesn't ask
+  // again. Not on eggs or honey, which a farm rarely feeds.
+  const priced = spec.kind === 'milk' || spec.kind === 'pick'
+  const last = useAsync(
+    () => (priced ? lastHarvestWorth(spec.material, asset || null) : Promise.resolve(null)),
+    [priced, spec.material, asset],
+  )
+  const [worth, setWorth] = useState<string | null>(null)
+  const worthShown = worth ?? (last.data != null ? last.data.toFixed(2) : '')
+
   const save = async () => {
     await createHarvest({
       sourceId: asset || undefined,
@@ -312,6 +325,7 @@ function ProduceForm({ spec, onDone, onClose }: FormProps & { spec: HarvestSpec 
       amount: n,
       unit: spec.unit,
       measure: spec.measure,
+      value: priced && Number(worthShown) > 0 ? Number(worthShown) * n : undefined,
     })
     onDone()
   }
@@ -331,6 +345,19 @@ function ProduceForm({ spec, onDone, onClose }: FormProps & { spec: HarvestSpec 
       </label>
       <AssetSelect value={asset} onChange={setAsset} types={spec.from} producing={producing}
         label="Where from? (optional)" autoSelectSingle />
+      {priced && (
+        <label className="field">
+          <span>Worth per {spec.unit} ($, optional)</span>
+          <input type="number" inputMode="decimal" min="0" value={worthShown}
+            onChange={onNumericChange((v: string) => setWorth(v))}
+            onWheel={ignoreScrollOnNumberInput} onKeyDown={ignoreArrowKeysOnNumberInput}
+            placeholder={spec.kind === 'milk' ? '4.50' : '2.00'} />
+          <small className="hint">
+            What it's charged at if it's fed to animals
+            {last.data != null ? ' — the same as last time' : '; leave it blank if none of it is'}.
+          </small>
+        </label>
+      )}
       <button className="primary" disabled={busy || !(n > 0)} onClick={run}>{busy ? "Saving…" : "Save"}</button>
       {error && <p className="error">{error}</p>}
     </Sheet>
@@ -668,6 +695,12 @@ function feedSubjectIds(assets: Asset[], picked: string): string[] {
  * cost never reaches the animals that ate it.
  */
 const FEED_MATERIALS = ['Feed', 'Hay', 'Mineral']
+/**
+ * What the farm produced itself that also gets fed: milk to the calves or
+ * piglets, cull produce or its own grain to the pigs. Only what the farm
+ * made (origin 'produced') — bought canning tomatoes aren't feed.
+ */
+const FED_PRODUCE = ['Milk', 'Produce']
 
 /** "Sep 5" — enough to tell one bag from the next without crowding the row. */
 const shortDate = (iso: string) =>
@@ -759,7 +792,8 @@ function FeedForm({ onDone, onClose }: FormProps) {
   // deleting the feeding that emptied a lot puts it straight back here.
   // Verified in db/test/verify-local.mjs.
   const feedLots = (lots ?? []).filter((l) =>
-    FEED_MATERIALS.includes(l.material ?? '')
+    (FEED_MATERIALS.includes(l.material ?? '')
+      || (FED_PRODUCE.includes(l.material ?? '') && l.origin === 'produced'))
     && (!lotIsUsedUp(l) || chosenLots.includes(l.id)))
   const feedGroups = groupFeedLots(feedLots)
 
