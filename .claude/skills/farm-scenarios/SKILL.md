@@ -1,6 +1,6 @@
 ---
 name: farm-scenarios
-description: After making or proposing any change to FarmHand's app (a form, a button, a calculation, a screen), check every other kind of farming the app covers for the same gap. Use whenever the owner asks for a change, reports something missing or confusing, or makes a suggestion, before reporting the change as done.
+description: After making or proposing any change to FarmHand's app (a form, a button, a calculation, a screen), compare it against every farm type in the list here, one by one, and say which could benefit. Use whenever the owner asks for a change, reports something missing or confusing, or makes a suggestion, before reporting the change as done. Questions go to the owner.
 ---
 
 # Check the change against the rest of the farm
@@ -14,20 +14,87 @@ same change, or a version of it.
 ## How
 
 1. Finish (or plan) the change asked for.
-2. Ask, for each scenario below: does it have the same gap? Would it
-   need the change as it is, or a tweak (different wording, a different
-   unit, a different picker list)? Check the code, not memory: open the
-   form or query and look.
-3. In the reply, after reporting the change itself, add a short list:
-   which scenarios could use it, what it would look like there, and why
-   it would help. Most important first. Say plainly when none apply.
-4. Offer them; do not build them unasked. The owner picks.
+2. Go through **every entry in "Farm types" below, one by one** — the
+   owner asked for this explicitly, every change, no skipping. For each:
+   could this style of farming benefit from the same change, as it is
+   or with a tweak (different wording, a different unit, a different
+   picker list)? Check the code, not memory: open the form or query and
+   look at how that farm type actually goes through it.
+3. Then the "Running the farm" entries and "Who and where" below.
+4. In the reply, after reporting the change itself, add a short list:
+   which farm types could use it, what it would look like there, and
+   why it would help. Most important first. Say plainly which were
+   checked and need nothing ("checked all 18; only crops and hay would
+   use this").
+5. Offer them; do not build them unasked. The owner picks.
 
-Keep the list short: real gaps only, one or two lines each. Not every
-change has a match, and saying "checked, nothing else needs it" is a
-fine answer.
+**Questions go to the owner.** When it isn't clear whether a farm type
+would want the change, or how it should work for them (how a beekeeper
+records a hive inspection, whether hay is fed by the bale or the pound),
+don't guess: ask with the AskUserQuestion tool, a short question with
+concrete options to pick from. When it's open-ended — more an idea than
+a choice — say so and offer to brainstorm it together instead of
+picking an answer.
 
-## The scenarios
+Keep the list short: real gaps only, one or two lines each.
+
+## Farm types
+
+Every kind of farming the app is set up for (the species, crops and
+kinds it ships with in `db/seedLocal.ts`; a farm can add its own). Compare
+each change against every one of these.
+
+**Livestock**
+1. Beef cattle — animals one by one, or a herd: tag, weights, breeding,
+   heat, due to calve, vet/med, sale, cost to raise.
+2. Dairy cattle — the same, plus milk collected.
+3. Hogs — weights, breeding, heat, farrowing, feed costs, sale by
+   hanging weight.
+4. Sheep, meat or wool — breeding, heat (17-day cycle), lambing, vet/med.
+5. Goats, meat or dairy — breeding, heat, kidding, milk.
+6. Horses and donkeys — breeding, heat, foaling, vet/med.
+7. Rabbits — breeding and kindling; no heat cycle.
+
+**Poultry**
+8. Laying hens — a flock: eggs collected, egg sales, feed costs.
+9. Broilers — a batch: headcount, feed, processing, meat sales.
+10. Ducks and quail, eggs or meat — eggs or meat, incubation and hatch.
+11. Turkeys and geese — meat, incubation and hatch.
+
+**Bees**
+12. Honeybees — hives: honey harvested and sold. (Thin: no inspections,
+    queens or treatments yet.)
+
+**Crops**
+13. Vegetables and market garden — tomato, lettuce, peppers, squash,
+    sweet corn, potatoes, onions, garlic, beans, peas…: plantings by bed
+    or field, harvests, produce sales.
+14. Fruit and orchard — apple, pear, peach, plum, grape, strawberry,
+    raspberry, blueberry: harvests, sales.
+15. Perennials and herbs — asparagus, rhubarb, herbs: harvests over the
+    years.
+16. Grain and field crops — wheat, oats, rye, sunflower, cover crops:
+    plantings by field, harvests.
+17. Hay and pasture — hay harvested by the bale, hay fed to animals.
+    (Crops are thin: nothing yet applies seed, fertilizer or compost to
+    a planting or field, so a crop's cost is never counted.)
+
+**Running the farm** (every type above uses these)
+18. Equipment — tractors, vehicles, attachments: maintenance, hour
+    meter, parts.
+19. Structures — barns, coops, fences.
+20. Land — fields, paddocks, beds.
+21. Stores — feed, hay, straw, bedding, seed, fertilizer, compost,
+    medicine, mineral, fuel, parts.
+22. Money spent on the place — building supplies, improvements,
+    utilities; projects like a barn or a fence line.
+23. Food kept or sold — meat in the freezer, canned goods; processing:
+    canning, curing, smoking, cheesemaking.
+
+Keep this list current: when the app gains a species, a crop or a kind
+of record, add it here in the same change.
+
+## Where things live in the app
 
 **What the farm keeps** (Inventory, `src/screens/Stock.tsx`):
 - Animals, one record each (cattle, pigs, sheep, goats, horses): tag,
