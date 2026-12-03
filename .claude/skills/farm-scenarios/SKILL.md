@@ -76,13 +76,16 @@ each change against every one of these.
 16. Grain and field crops — wheat, oats, rye, sunflower, cover crops:
     plantings by field, harvests.
 17. Hay and pasture — hay harvested by the bale, hay fed to animals.
-    (Crops are thin: nothing yet applies seed, fertilizer or compost to
-    a planting or field, so a crop's cost is never counted.)
+    (Crops 13–17: "Apply" on a planting or field puts seed, fertilizer,
+    compost, lime, mulch or a spray on it from Stores, so a crop's cost
+    is counted. Still thin: no spraying records beyond that, no yields per
+    acre.)
 
 **Running the farm** (every type above uses these)
 18. Equipment — tractors, vehicles, attachments: maintenance, hour
     meter, parts.
-19. Structures — barns, coops, fences.
+19. Structures — barns, coops, sheds, fences ("Buildings & fences" in
+    Inventory): Maintenance, drawing on Stores, with no hour meter.
 20. Land — fields, paddocks, beds.
 21. Stores — feed, hay, straw, bedding, seed, fertilizer, compost,
     medicine, mineral, fuel, parts.
@@ -101,10 +104,11 @@ of record, add it here in the same change.
   weights, breeding, heat, vet/med, sale or close out.
 - Herds and flocks, one record for many (layers, broilers, a herd):
   headcount, eggs or milk, feed, members split out.
-- Plantings (a crop in a bed or field, for a season): harvest, pull out.
-- Land (fields, paddocks, beds).
+- Plantings (a crop in a bed or field, for a season): harvest, apply,
+  pull out.
+- Land (fields, paddocks, beds): apply.
 - Equipment (tractors, vehicles, attachments): maintenance, hour meter.
-- Structures (barns, coops, fences).
+- Structures (barns, coops, sheds, fences): maintenance.
 - Stores, things on hand to be used up: Feed, Hay, Straw, Bedding, Seed,
   Fertilizer, Compost, Medicine, Mineral, Fuel, Parts, and what the farm
   produced (Eggs, Milk, Honey, Meat, Produce). Building supplies,
@@ -113,8 +117,9 @@ of record, add it here in the same change.
 **What happens on the farm** (Today, the animal or machine pages):
 - Buying: the quick Buy sheet, the line-by-line sheet, a scanned receipt
   split into lines, receipts filed for taxes, projects.
-- Using things from Stores: feeding, vet/med, maintenance, "Used on" from
-  the Stores sheet, and anything applied to a crop or field.
+- Using things from Stores: feeding (several feeds at once, each its own
+  record), vet/med, maintenance, apply on a crop or field, "Used on" from
+  the Stores sheet. All take several items at once.
 - Producing: collecting eggs, milk, honey; harvesting a planting; meat
   from processing.
 - Selling, giving away, eating at home, losing or spoiling.

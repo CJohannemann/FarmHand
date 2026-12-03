@@ -733,15 +733,19 @@ function groupFeedLots(lots: LotBalance[]): { label: string; lots: LotBalance[] 
  * left instead of just what was ever bought. The unit rides whatever the
  * lot was bought in (round bales, pounds, whatever) rather than assuming lb.
  */
+/** One feed on the Feeding sheet: which bag, who it's for, how much. */
+interface FeedLine { lot: string; amount: string; category: string }
+
 function FeedForm({ onDone, onClose }: FormProps) {
   const [subject, setSubject] = useState('')
-  const [lot, setLot] = useState('')
-  const [amount, setAmount] = useState('')
+  // Grain and hay at the same feeding, feed and a mineral: as many lines as
+  // went out. Each is saved as its own feeding record (see save), so a
+  // feed's own amount and unit stay on its own record.
+  const [lines, setLines] = useState<FeedLine[]>([{ lot: '', amount: '', category: '' }])
   const { data: lots } = useAsync(() => lotBalances(), [])
   const { data: candidates } = useAsync(() => listAssets(['animal', 'group']), [])
   const { data: species } = useAsync(() => listTerms('species'), [])
-  const selected = lots?.find((l) => l.id === lot)
-  const unit = selected?.unit ?? 'lb'
+  const chosenLots = lines.map((l) => l.lot)
   // Edible, and still actually there. A bag that has been fed out is not a
   // thing you can feed from, and leaving it in the list is one more
   // identical-looking row to pick the wrong one out of.
@@ -756,7 +760,7 @@ function FeedForm({ onDone, onClose }: FormProps) {
   // Verified in db/test/verify-local.mjs.
   const feedLots = (lots ?? []).filter((l) =>
     FEED_MATERIALS.includes(l.material ?? '')
-    && (!lotIsUsedUp(l) || l.id === lot))
+    && (!lotIsUsedUp(l) || chosenLots.includes(l.id)))
   const feedGroups = groupFeedLots(feedLots)
 
   const optionGroups = feedSubjectOptions(candidates ?? [])
@@ -770,41 +774,44 @@ function FeedForm({ onDone, onClose }: FormProps) {
   }, [subject, options.length])
   const subjectIds = feedSubjectIds(candidates ?? [], subject)
 
+  const setLine = (i: number, patch: Partial<FeedLine>) =>
+    setLines(lines.map((l, j) => (j === i ? { ...l, ...patch } : l)))
   // Which stock the chosen lot is for, settable right here rather than only
   // back on the purchase. A bale bought by the load isn't obviously for one
   // species when it's paid for — it becomes so the first time it's fed —
-  // and that is the moment someone is actually looking at it.
-  //
-  // Follows the lot rather than being typed fresh each feeding: this sets
-  // the lot's own category, so a bale tagged once stays grouped under that
-  // heading for every feeding after. Deliberately not inferred from who is
-  // being fed — silently retagging a lot because today it went to the
-  // horses is not something anyone asked for.
-  const [category, setCategory] = useState('')
-  useEffect(() => { setCategory(selected?.category ?? '') }, [selected?.id])
+  // and that is the moment someone is actually looking at it. Follows the
+  // lot: picking one fills in what it's already tagged with.
+  const pickLot = (i: number, lotId: string) =>
+    setLine(i, { lot: lotId, category: lots?.find((l) => l.id === lotId)?.category ?? '' })
 
   const save = async () => {
-    const assets = [
-      ...subjectIds.map((id) => ({ id, role: 'subject' as const })),
-      ...(lot ? [{ id: lot, role: 'input' as const,
-            amount: Number(amount) > 0 ? Number(amount) : undefined, unit }] : []),
-    ]
-    await createLog({
-      type: 'input_application',
-      name: 'Fed',
-      assets,
-      quantities: Number(amount) > 0
-        ? [{ measure: 'weight' as const, value: Number(amount), unit }]
-        : [],
-    })
-    // Only when it actually changed — an untouched dropdown shouldn't write
-    // to the lot on every feeding.
-    if (selected && category !== (selected.category ?? '')) {
-      await setLotCategory(selected.id, category || null)
+    // No feed picked at all still records that they were fed.
+    const toSave = lines.some((l) => l.lot) ? lines.filter((l) => l.lot) : [lines[0]]
+    for (const line of toSave) {
+      const selected = lots?.find((l) => l.id === line.lot)
+      const unit = selected?.unit ?? 'lb'
+      await createLog({
+        type: 'input_application',
+        name: 'Fed',
+        assets: [
+          ...subjectIds.map((id) => ({ id, role: 'subject' as const })),
+          ...(line.lot ? [{ id: line.lot, role: 'input' as const,
+                amount: Number(line.amount) > 0 ? Number(line.amount) : undefined, unit }] : []),
+        ],
+        quantities: Number(line.amount) > 0
+          ? [{ measure: 'weight' as const, value: Number(line.amount), unit }]
+          : [],
+      })
+      // Only when it actually changed — an untouched dropdown shouldn't
+      // write to the lot on every feeding.
+      if (selected && line.category !== (selected.category ?? '')) {
+        await setLotCategory(selected.id, line.category || null)
+      }
     }
     onDone()
   }
   const { run, busy, error } = useSave(save)
+  const picked = lines.filter((l) => l.lot).length
 
   return (
     <Sheet title="Feeding" onClose={onClose}>
@@ -825,53 +832,76 @@ function FeedForm({ onDone, onClose }: FormProps) {
           <small className="hint">Nothing added yet — see Inventory.</small>
         )}
       </label>
-      <label className="field">
-        <span>Which feed? (optional)</span>
-        <select value={lot} onChange={(e) => setLot(e.target.value)}>
-          <option value="">— none —</option>
-          {/* One <optgroup> per kind of stock, so a long list reads as
-              sections rather than one run of near-identical rows. A single
-              section would just be a heading over the whole list, so the
-              grouping only earns its place once there's more than one. */}
-          {feedGroups.length > 1
-            ? feedGroups.map((g) => (
-              <optgroup key={g.label} label={g.label}>
-                {g.lots.map((l) => (
-                  <option key={l.id} value={l.id}>{lotLabel(l)}</option>
-                ))}
-              </optgroup>
-            ))
-            : feedLots.map((l) => (
-              <option key={l.id} value={l.id}>{lotLabel(l)}</option>
-            ))}
-        </select>
-      </label>
-      {selected && (
-        <label className="field">
-          <span>For (optional)</span>
-          <select value={category} onChange={(e) => setCategory(e.target.value)}>
-            <option value="">General — not just one kind of stock</option>
-            {(species ?? []).map((s) => <option key={s} value={s}>{s}</option>)}
-          </select>
-          <small className="hint">
-            Sticks to this {(selected.material ?? 'feed').toLowerCase()}, so it
-            stays under that heading next time.
-          </small>
-        </label>
+      {lines.map((line, i) => {
+        const selected = lots?.find((l) => l.id === line.lot)
+        const unit = selected?.unit ?? 'lb'
+        return (
+          <Fragment key={i}>
+            <label className="field">
+              <span>{i === 0 ? 'Which feed? (optional)' : 'And which feed?'}</span>
+              <select value={line.lot} onChange={(e) => pickLot(i, e.target.value)}>
+                <option value="">— none —</option>
+                {/* One <optgroup> per kind of stock, so a long list reads as
+                    sections rather than one run of near-identical rows. A
+                    single section would just be a heading over the whole
+                    list, so the grouping only earns its place once there's
+                    more than one. */}
+                {feedGroups.length > 1
+                  ? feedGroups.map((g) => (
+                    <optgroup key={g.label} label={g.label}>
+                      {g.lots.map((l) => (
+                        <option key={l.id} value={l.id}>{lotLabel(l)}</option>
+                      ))}
+                    </optgroup>
+                  ))
+                  : feedLots.map((l) => (
+                    <option key={l.id} value={l.id}>{lotLabel(l)}</option>
+                  ))}
+              </select>
+            </label>
+            {selected && (
+              <label className="field">
+                <span>For (optional)</span>
+                <select value={line.category} onChange={(e) => setLine(i, { category: e.target.value })}>
+                  <option value="">General — not just one kind of stock</option>
+                  {(species ?? []).map((s) => <option key={s} value={s}>{s}</option>)}
+                </select>
+                <small className="hint">
+                  Sticks to this {(selected.material ?? 'feed').toLowerCase()}, so it
+                  stays under that heading next time.
+                </small>
+              </label>
+            )}
+            <label className="field">
+              <span>Quantity ({unit}, optional)</span>
+              <input type="number" inputMode="decimal" min="0" value={line.amount}
+                onChange={onNumericChange((v: string) => setLine(i, { amount: v }))}
+                onWheel={ignoreScrollOnNumberInput}
+                onKeyDown={ignoreArrowKeysOnNumberInput} placeholder="25" />
+              {(selected && selected.came_in > 0) || lines.length > 1 ? (
+                <small className="hint">
+                  {selected && selected.came_in > 0 ? `${formatQty(selected.remaining)} ${selected.unit} on hand` : ''}
+                  {selected && selected.came_in > 0 && lines.length > 1 ? ' · ' : ''}
+                  {lines.length > 1 && (
+                    <button type="button" className="linkish"
+                      onClick={() => setLines(lines.filter((_, j) => j !== i))}>
+                      Remove
+                    </button>
+                  )}
+                </small>
+              ) : null}
+            </label>
+          </Fragment>
+        )
+      })}
+      {lines.every((l) => l.lot) && (
+        <button type="button" className="linkish" style={{ marginBottom: '1rem' }}
+          onClick={() => setLines([...lines, { lot: '', amount: '', category: '' }])}>
+          + Another feed at this feeding
+        </button>
       )}
-      <label className="field">
-        <span>Quantity ({unit}, optional)</span>
-        <input type="number" inputMode="decimal" min="0" value={amount}
-          onChange={onNumericChange(setAmount)} onWheel={ignoreScrollOnNumberInput}
-          onKeyDown={ignoreArrowKeysOnNumberInput} placeholder="25" />
-        {selected && selected.came_in > 0 && (
-          <small className="hint">
-            {formatQty(selected.remaining)} {selected.unit} on hand
-          </small>
-        )}
-      </label>
       <button className="primary" disabled={busy || subjectIds.length === 0} onClick={run}>
-        {busy ? "Saving…" : "Save"}
+        {busy ? "Saving…" : picked > 1 ? `Save ${picked} feeds` : "Save"}
       </button>
       {error && <p className="error">{error}</p>}
     </Sheet>

@@ -38,6 +38,10 @@ const GROUPS: { type: AssetType; heading: string; blurb: string }[] = [
   { type: 'lot',       heading: 'Stores',    blurb: 'Feed, seed, meat, produce' },
   { type: 'land',      heading: 'Land',      blurb: 'Fields, paddocks, beds' },
   { type: 'equipment', heading: 'Equipment', blurb: 'Tractors, attachments, vehicles' },
+  // Barns, coops and fences: something to log a repair on (Maintenance),
+  // and to say lumber or hardware out of Stores was "used on". The schema
+  // always had the type; Inventory never offered a way to add one.
+  { type: 'structure', heading: 'Buildings & fences', blurb: 'Barns, coops, sheds, fences' },
 ]
 
 /**

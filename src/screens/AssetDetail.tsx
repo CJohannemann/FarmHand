@@ -63,7 +63,7 @@ export function AssetDetail({
 }) {
   const [sheet, setSheet] = useState<
     | 'harvest' | 'pull' | 'closeout' | 'edit' | 'treat' | 'split' | 'weigh'
-    | 'maintain' | 'retire' | 'addmember' | 'bred' | 'heat' | null
+    | 'maintain' | 'retire' | 'addmember' | 'bred' | 'heat' | 'apply' | null
   >(null)
   const [editingLog, setEditingLog] = useState<AssetEvent | null>(null)
 
@@ -391,7 +391,9 @@ export function AssetDetail({
                 value={formatMoney(c!.costPerUnit)} />
             )}
           </div>
-          {c!.costPerUnit == null && (c!.purchaseCost > 0 || c!.inputCost > 0) && (
+          {/* Only for what produces something: a tractor or a shed has
+              no harvest to divide its costs by. Livestock does: meat at close-out. */}
+          {(producer || livestock) && c!.costPerUnit == null && (c!.purchaseCost > 0 || c!.inputCost > 0) && (
             <p className="hint">
               Record a harvest to see what it cost per unit.
             </p>
@@ -425,8 +427,11 @@ export function AssetDetail({
         {asset.status === 'active' && heatable && (
           <button onClick={() => setSheet('heat')}>In heat</button>
         )}
-        {asset.status === 'active' && equipment && (
+        {asset.status === 'active' && (equipment || asset.type === 'structure') && (
           <button onClick={() => setSheet('maintain')}>Maintenance</button>
+        )}
+        {asset.status === 'active' && (asset.type === 'planting' || asset.type === 'land') && (
+          <button onClick={() => setSheet('apply')}>Apply</button>
         )}
         {asset.status === 'active' && asset.type === 'group' && (
           <button onClick={() => setSheet('addmember')}>Add to this group</button>
@@ -495,6 +500,9 @@ export function AssetDetail({
       )}
       {sheet === 'treat' && (
         <TreatForm asset={asset} onClose={() => setSheet(null)} onDone={refresh} />
+      )}
+      {sheet === 'apply' && (
+        <ApplyForm asset={asset} onClose={() => setSheet(null)} onDone={refresh} />
       )}
       {sheet === 'maintain' && (
         <MaintenanceForm asset={asset} onClose={() => setSheet(null)} onDone={refresh} />
@@ -1007,11 +1015,36 @@ function CloseOutForm({ asset, producible, onDone, onClose }: {
  * medicine cabinet, one tractor's parts bin — same shape, different
  * vocabulary and title.
  */
+/**
+ * What each use of the form draws from Stores:
+ *   animal  — a vet visit: medicine and mineral.
+ *   machine — maintenance on a tractor or a barn: parts and fuel, and oil,
+ *             grease or the like under whatever kind it was bought as.
+ *   ground  — put on a planting or a field: seed, fertilizer, compost,
+ *             straw for mulch, and the like.
+ * Never feed (that's Feed) or what the farm produced.
+ */
+type DrawsOn = 'animal' | 'machine' | 'ground'
+const PRODUCED = ['Eggs', 'Meat', 'Milk', 'Honey', 'Produce']
+const NOT_FOR: Record<Exclude<DrawsOn, 'animal'>, string[]> = {
+  machine: ['Feed', 'Hay', 'Mineral', 'Medicine', 'Seed', 'Fertilizer', 'Compost', ...PRODUCED],
+  ground: ['Feed', 'Hay', 'Medicine', 'Parts', 'Fuel', 'Firewood', 'Canning supplies', ...PRODUCED],
+}
+const STARTERS: Record<Exclude<DrawsOn, 'animal'>, string[]> = {
+  machine: ['Parts', 'Fuel'],
+  ground: ['Seed', 'Fertilizer', 'Compost', 'Straw'],
+}
+
 function InputForm({
-  asset, vocabulary, title, notesPlaceholder, onDone, onClose,
+  asset, vocabulary, kindList, drawsOn, hourMeter = false, title, notesPlaceholder, onDone, onClose,
 }: {
   asset: Asset
-  vocabulary: string
+  /** Where "What kind?" comes from: a vocabulary, or a fixed list. */
+  vocabulary?: string
+  kindList?: string[]
+  drawsOn: DrawsOn
+  /** Equipment only: an hour meter, and the last time this was done. */
+  hourMeter?: boolean
   title: string
   notesPlaceholder: string
   onDone: () => void
@@ -1024,17 +1057,16 @@ function InputForm({
   const [cost, setCost] = useState('')
   const [hours, setHours] = useState('')
   const [notes, setNotes] = useState('')
-  const { data: kinds } = useAsync(() => listTerms(vocabulary), [vocabulary])
+  const { data: vocab } = useAsync(
+    () => (vocabulary ? listTerms(vocabulary) : Promise.resolve([] as string[])), [vocabulary])
+  const kinds = kindList ?? vocab
   const { data: lots } = useAsync(() => lotBalances(), [])
   const chosen = uses.filter((u) => u.lot)
-  // A vet visit draws on medicine and mineral. Maintenance draws on
-  // whatever the farm keeps for its machines — parts and fuel, and oil or
-  // grease under whatever kind it was bought as — so anything in Stores
-  // but feed and what the farm itself produced.
-  const NOT_FOR_MACHINES = ['Feed', 'Hay', 'Mineral', 'Medicine', 'Eggs', 'Meat', 'Milk', 'Honey', 'Produce', 'Seed']
-  const pickable = vocabulary === 'treatment' ? ['Medicine', 'Mineral']
-    : [...new Set([...['Parts', 'Fuel'], ...(lots ?? []).map((l) => l.material ?? '')
-        .filter((m) => m && !NOT_FOR_MACHINES.includes(m))])]
+  // See DrawsOn. Kinds the farm made up itself are offered too, unless
+  // they're plainly for something else.
+  const pickable = drawsOn === 'animal' ? ['Medicine', 'Mineral']
+    : [...new Set([...STARTERS[drawsOn], ...(lots ?? []).map((l) => l.material ?? '')
+        .filter((m) => m && !NOT_FOR[drawsOn].includes(m))])]
   const setUse = (i: number, lotId: string) => {
     const l = lots?.find((x) => x.id === lotId)
     // A counted thing starts at one — the filter on hand, used.
@@ -1047,7 +1079,7 @@ function InputForm({
   // Service intervals are set per kind ("oil every 100 hrs"), so what matters
   // is the last time THIS kind was done, not maintenance in general — an
   // inspection three weeks ago says nothing about the oil.
-  const tracksHours = vocabulary === 'service'
+  const tracksHours = hourMeter
   const lastService = useAsync(
     () => (tracksHours && kind ? lastServiceHours(asset.id, kind) : Promise.resolve(null)),
     [asset.id, tracksHours, kind],
@@ -1190,18 +1222,43 @@ function TreatForm({ asset, onDone, onClose }: {
   asset: Asset; onDone: () => void; onClose: () => void
 }) {
   return (
-    <InputForm asset={asset} vocabulary="treatment" title={`Vet/Med for ${asset.name}`}
+    <InputForm asset={asset} vocabulary="treatment" drawsOn="animal" title={`Vet/Med for ${asset.name}`}
       notesPlaceholder="Limping on a front leg — vet prescribed antibiotics."
       onDone={onDone} onClose={onClose} />
   )
 }
 
+/** Jobs on a barn, coop or fence — Maintenance's "What kind?" for a structure. */
+const STRUCTURE_JOBS = ['Repair', 'Roof', 'Fence repair', 'Gate', 'Paint', 'Electrical', 'Plumbing', 'Cleaning', 'Other']
+
 function MaintenanceForm({ asset, onDone, onClose }: {
   asset: Asset; onDone: () => void; onClose: () => void
 }) {
+  // A barn or a fence gets its own jobs and no hour meter; a machine keeps
+  // the service list (oil change, filter, tires) and its hours.
+  return asset.type === 'structure'
+    ? <InputForm asset={asset} kindList={STRUCTURE_JOBS} drawsOn="machine" title={`Maintenance for ${asset.name}`}
+        notesPlaceholder="Replaced two boards on the run-in shed, new hinge on the gate."
+        onDone={onDone} onClose={onClose} />
+    : <InputForm asset={asset} vocabulary="service" drawsOn="machine" hourMeter title={`Maintenance for ${asset.name}`}
+        notesPlaceholder="Changed oil and filter, topped off coolant."
+        onDone={onDone} onClose={onClose} />
+}
+
+/**
+ * What a planting or a field had put on it: seed at planting, fertilizer,
+ * compost, lime, mulch, a spray. Drawn from Stores like maintenance, so
+ * it comes off what's on hand and its cost lands on the crop — which is
+ * what lets a planting's cost per pound mean anything.
+ */
+const APPLICATIONS = ['Seeded', 'Fertilized', 'Compost', 'Lime', 'Mulch', 'Sprayed', 'Watered', 'Other']
+
+function ApplyForm({ asset, onDone, onClose }: {
+  asset: Asset; onDone: () => void; onClose: () => void
+}) {
   return (
-    <InputForm asset={asset} vocabulary="service" title={`Maintenance for ${asset.name}`}
-      notesPlaceholder="Changed oil and filter, topped off coolant."
+    <InputForm asset={asset} kindList={APPLICATIONS} drawsOn="ground" title={`Apply to ${asset.name}`}
+      notesPlaceholder="Side-dressed with 10-10-10 after the first hoeing."
       onDone={onDone} onClose={onClose} />
   )
 }
