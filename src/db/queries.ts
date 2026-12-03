@@ -1214,8 +1214,13 @@ export interface CostSummary {
  * them would make "$340 in feed" and "$340 to buy plus feed" look the same
  * on screen. Both still add into cost-per-unit — an animal bought outright
  * is not free just because nothing was purchased *for* it afterward.
+ *
+ * Except ground (`inputsOnly`): a field is not used up by what it grows. A
+ * hayfield bought for $50,000 would otherwise price every bale off it in
+ * the thousands; its cost per bale is what was put on it — seed,
+ * fertilizer, lime — over what came off.
  */
-export async function assetCosts(assetId: string): Promise<CostSummary> {
+export async function assetCosts(assetId: string, opts: { inputsOnly?: boolean } = {}): Promise<CostSummary> {
   const pg = await db()
 
   // Divided by however many animals that purchase covered. Five cows bought
@@ -1362,7 +1367,8 @@ export async function assetCosts(assetId: string): Promise<CostSummary> {
     outputs,
     outputAmount,
     unit,
-    costPerUnit: outputAmount > 0 ? (purchaseCost + inputCost) / outputAmount : null,
+    costPerUnit: outputAmount > 0
+      ? ((opts.inputsOnly ? 0 : purchaseCost) + inputCost) / outputAmount : null,
   }
 }
 

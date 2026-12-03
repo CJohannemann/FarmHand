@@ -75,7 +75,9 @@ each change against every one of these.
     years.
 16. Grain and field crops — wheat, oats, rye, sunflower, cover crops:
     plantings by field, harvests.
-17. Hay and pasture — hay harvested by the bale, hay fed to animals.
+17. Hay and pasture — a hayfield is Land: "Cut hay" records each
+    cutting in bales into Stores, ready to feed; what's applied to the
+    field gives a cost per bale (purchase price of the land left out).
     (Crops 13–17: "Apply" on a planting or field puts seed, fertilizer,
     compost, lime, mulch or a spray on it from Stores, so a crop's cost
     is counted. Still thin: no spraying records beyond that, no yields per
@@ -106,7 +108,7 @@ of record, add it here in the same change.
   headcount, eggs or milk, feed, members split out.
 - Plantings (a crop in a bed or field, for a season): harvest, apply,
   pull out.
-- Land (fields, paddocks, beds): apply.
+- Land (fields, paddocks, beds): apply, cut hay.
 - Equipment (tractors, vehicles, attachments): maintenance, hour meter.
 - Structures (barns, coops, sheds, fences): maintenance.
 - Stores, things on hand to be used up: Feed, Hay, Straw, Bedding, Seed,

@@ -72,11 +72,12 @@ export function AssetDetail({
   // Only if this specific animal actually yields something repeatedly — a
   // beef cow has no more business with a Collect button than a pig does.
   const material = producibleMaterial(asset)
-  const producer = (livestock && material !== null) || asset.type === 'planting'
+  // A field produces too: hay, cutting after cutting (see defaultProduct).
+  const producer = (livestock && material !== null) || asset.type === 'planting' || asset.type === 'land'
   const events = useAsync(() => logsForAsset(asset.id), [asset.id])
   const membersById = useMembersMap()
   const timeZone = useFarmTimezone()
-  const costs = useAsync(() => assetCosts(asset.id), [asset.id])
+  const costs = useAsync(() => assetCosts(asset.id, { inputsOnly: asset.type === 'land' }), [asset.id, asset.type])
   // The profit on an animal that has sold: what it brought in against what
   // it cost to raise, the full figure What to charge uses — including its
   // share of feed nobody logged, which assetCosts() above cannot see.
@@ -410,7 +411,7 @@ export function AssetDetail({
       <div className="actions">
         {asset.status === 'active' && producer && (
           <button onClick={() => setSheet('harvest')}>
-            {asset.type === 'planting' ? 'Pick / cut' : 'Collect'}
+            {asset.type === 'planting' ? 'Pick / cut' : asset.type === 'land' ? 'Cut hay' : 'Collect'}
           </button>
         )}
         {asset.status === 'active' && livestock && (
@@ -795,6 +796,9 @@ function defaultProduct(
     const crop = String(asset.attributes?.crop ?? asset.name)
     return { material: 'Produce', unit: 'lb', label: crop }
   }
+  // A hayfield: a cutting, in bales, into Stores as hay — where Feed picks
+  // it up. Named for the field, so bales from two fields are told apart.
+  if (asset.type === 'land') return { material: 'Hay', unit: 'Round Bale', label: `${asset.name} hay` }
   if (endsSource) return { material: 'Meat', unit: 'lb', label: `${asset.name} — meat` }
   if (producible === 'honey') return { material: 'Honey', unit: 'lb', label: 'Honey' }
   if (producible === 'eggs') return { material: 'Eggs', unit: 'each', label: 'Eggs' }
@@ -831,14 +835,18 @@ function HarvestForm({ asset, endsSource, onDone, onClose }: {
     <Sheet
       title={endsSource
         ? (asset.type === 'planting' ? 'Pull it out' : `Slaughter ${asset.name}`)
-        : `Collect from ${asset.name}`}
+        : asset.type === 'land' ? `Cut hay on ${asset.name}` : `Collect from ${asset.name}`}
       onClose={onClose}
     >
       <p className="hint">
         {endsSource
           ? `This closes out ${asset.name} and creates what it became, so its
              costs follow through to the product.`
-          : `${asset.name} carries on. Its accumulated costs are spread across
+          : asset.type === 'land'
+            ? `The bales go into Stores as hay, ready to feed. What's been put on
+               ${asset.name} — fertilizer, lime, seed — is spread across every
+               cutting, for a cost per bale.`
+            : `${asset.name} carries on. Its accumulated costs are spread across
              everything it produces.`}
       </p>
       <label className="field">
