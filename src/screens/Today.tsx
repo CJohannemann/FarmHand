@@ -16,6 +16,7 @@ import { ReceiptCapture } from './ReceiptCapture'
 import { QuickBuy, type DetailedStart } from './QuickBuy'
 import { DateField, dateToSave, todayKey } from './DateField'
 import { linesFromScan } from '../lib/scanToForm'
+import { InputForm } from './AssetDetail'
 import { NameInput } from './NameInput'
 import { SERVICE_MATERIALS, quickPurchaseName } from '../lib/purchaseKinds'
 import { NEW_PROJECT, ProjectSelect, resolveProject } from './ProjectSelect'
@@ -272,6 +273,7 @@ export function Today({ onGoToStock, onGoToAnimal }: {
       )}
       {open === 'feed'   && <FeedForm   onDone={done} onClose={() => setOpen(null)} />}
       {open === 'sell'   && <SellForm   onDone={done} onClose={() => setOpen(null)} />}
+      {open === 'vet'    && <VetForm    onDone={done} onClose={() => setOpen(null)} />}
       {open === 'buy'    && <BuySheet   onDone={done} onClose={() => setOpen(null)} />}
       {open === 'note'   && <NoteForm   onDone={done} onClose={() => setOpen(null)} />}
       {open === 'plan'   && <ChoreSheet onDone={done} onClose={() => setOpen(null)} />}
@@ -684,6 +686,44 @@ function feedSubjectOptions(assets: Asset[]): SubjectGroup[] {
   return groups
 }
 
+/**
+ * Checkboxes for "which animals": whole herds and "All Goats (7)" first,
+ * then each animal under its species — the same choices "Fed what?" has
+ * always offered, more than one at a time.
+ */
+function SubjectChecklist({ label, groups, values, onChange }: {
+  label: string
+  groups: SubjectGroup[]
+  values: string[]
+  onChange: (v: string[]) => void
+}) {
+  const toggle = (v: string) => onChange(values.includes(v) ? values.filter((x) => x !== v) : [...values, v])
+  return (
+    <div className="field">
+      <span>{label}</span>
+      <div className="checklist">
+        {groups.map((g, i) => (
+          <fieldset key={g.label ?? `all-${i}`}>
+            {g.label && <legend>{g.label}</legend>}
+            {g.options.map((o) => (
+              <label key={o.value} className="check">
+                <input type="checkbox" checked={values.includes(o.value)} onChange={() => toggle(o.value)} />
+                <span>{o.label}</span>
+              </label>
+            ))}
+          </fieldset>
+        ))}
+        {groups.length === 0 && <p className="hint">Nothing added yet — see Inventory.</p>}
+      </div>
+    </div>
+  )
+}
+
+/** Every animal and herd covered by the boxes ticked, once each. */
+function subjectIdsFor(assets: Asset[], picked: string[]): string[] {
+  return [...new Set(picked.flatMap((p) => feedSubjectIds(assets, p)))]
+}
+
 /** Expands a picked "Fed what?" value into the real asset ids it covers. */
 function feedSubjectIds(assets: Asset[], picked: string): string[] {
   if (!picked) return []
@@ -775,7 +815,8 @@ function groupFeedLots(lots: LotBalance[]): { label: string; lots: LotBalance[] 
 interface FeedLine { lot: string; amount: string; category: string }
 
 function FeedForm({ onDone, onClose }: FormProps) {
-  const [subject, setSubject] = useState('')
+  // Who ate it: as many as were fed — one bale to the cows and the horses.
+  const [subjects, setSubjects] = useState<string[]>([])
   // Grain and hay at the same feeding, feed and a mineral: as many lines as
   // went out. Each is saved as its own feeding record (see save), so a
   // feed's own amount and unit stay on its own record.
@@ -804,14 +845,11 @@ function FeedForm({ onDone, onClose }: FormProps) {
 
   const optionGroups = feedSubjectOptions(candidates ?? [])
   const options = optionGroups.flatMap((g) => g.options)
-  // Same reasoning as AssetSelect's own allowNone={false}: a required
-  // <select> with no blank option still shows its first entry without ever
-  // firing onChange, so the state is kept in sync with what's on screen
-  // rather than left stuck at '' behind a dropdown that looks filled in.
+  // One thing to feed on the whole farm: ticked already.
   useEffect(() => {
-    if (!subject && options.length > 0) setSubject(options[0].value)
-  }, [subject, options.length])
-  const subjectIds = feedSubjectIds(candidates ?? [], subject)
+    if (subjects.length === 0 && options.length === 1) setSubjects([options[0].value])
+  }, [subjects.length, options.length])
+  const subjectIds = subjectIdsFor(candidates ?? [], subjects)
 
   const setLine = (i: number, patch: Partial<FeedLine>) =>
     setLines(lines.map((l, j) => (j === i ? { ...l, ...patch } : l)))
@@ -854,23 +892,8 @@ function FeedForm({ onDone, onClose }: FormProps) {
 
   return (
     <Sheet title="Feeding" onClose={onClose}>
-      <label className="field">
-        <span>Fed what?</span>
-        <select value={subject} onChange={(e) => setSubject(e.target.value)}>
-          {optionGroups.map((g, i) => {
-            const rows = g.options.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)
-            // A <select>'s only valid children are <option> and <optgroup> —
-            // the whole-herd section (null label) has to stay a Fragment,
-            // not a real wrapper element, or the browser drops it silently.
-            return g.label
-              ? <optgroup key={g.label} label={g.label}>{rows}</optgroup>
-              : <Fragment key={i}>{rows}</Fragment>
-          })}
-        </select>
-        {options.length === 0 && (
-          <small className="hint">Nothing added yet — see Inventory.</small>
-        )}
-      </label>
+      <SubjectChecklist label="Fed what? — tick all that ate it" groups={optionGroups}
+        values={subjects} onChange={setSubjects} />
       {lines.map((line, i) => {
         const selected = lots?.find((l) => l.id === line.lot)
         const unit = selected?.unit ?? 'lb'
@@ -944,6 +967,33 @@ function FeedForm({ onDone, onClose }: FormProps) {
       </button>
       {error && <p className="error">{error}</p>}
     </Sheet>
+  )
+}
+
+/**
+ * Vet/Med for several animals at once — a pen wormed, a herd vaccinated,
+ * every goat's hooves trimmed — instead of the same visit typed on each
+ * animal's page. The same form as an animal's own Vet/Med (InputForm):
+ * what was done, medicine from Stores, a bill if there was one, the date.
+ * It goes on every animal ticked, the medicine and any bill split evenly.
+ */
+function VetForm({ onDone, onClose }: FormProps) {
+  const { data: candidates } = useAsync(() => listAssets(['animal', 'group']), [])
+  const [picked, setPicked] = useState<string[]>([])
+  const subjectIds = subjectIdsFor(candidates ?? [], picked)
+  return (
+    <InputForm subjects={subjectIds} vocabulary="treatment" drawsOn="animal" title="Vet/Med"
+      notesPlaceholder="Wormed the whole pen with Ivomec, 1 cc per 110 lb."
+      onDone={onDone} onClose={onClose}
+      picker={
+        <>
+          <SubjectChecklist label="Which animals? — tick all" groups={feedSubjectOptions(candidates ?? [])}
+            values={picked} onChange={setPicked} />
+          {subjectIds.length > 1 && (
+            <p className="hint">{subjectIds.length} animals — any medicine and bill are split evenly between them.</p>
+          )}
+        </>
+      } />
   )
 }
 

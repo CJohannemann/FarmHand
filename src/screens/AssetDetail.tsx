@@ -1098,10 +1098,18 @@ const STARTERS: Record<Exclude<DrawsOn, 'animal'>, string[]> = {
   ground: ['Seed', 'Fertilizer', 'Compost', 'Straw'],
 }
 
-function InputForm({
-  asset, vocabulary, kindList, drawsOn, hourMeter = false, title, notesPlaceholder, onDone, onClose,
+export function InputForm({
+  asset, subjects, picker, vocabulary, kindList, drawsOn, hourMeter = false, title, notesPlaceholder, onDone, onClose,
 }: {
-  asset: Asset
+  /** The animal, machine or field the record is about — from its page. */
+  asset?: Asset
+  /**
+   * Or several, picked on the form itself (Today's Vet/Med: a whole pen
+   * wormed at once): their ids, and the picker that sets them, shown at
+   * the top. The record goes on all of them, any bill split evenly.
+   */
+  subjects?: string[]
+  picker?: ReactNode
   /** Where "What kind?" comes from: a vocabulary, or a fixed list. */
   vocabulary?: string
   kindList?: string[]
@@ -1147,8 +1155,8 @@ function InputForm({
   // inspection three weeks ago says nothing about the oil.
   const tracksHours = hourMeter
   const lastService = useAsync(
-    () => (tracksHours && kind ? lastServiceHours(asset.id, kind) : Promise.resolve(null)),
-    [asset.id, tracksHours, kind],
+    () => (tracksHours && kind && asset ? lastServiceHours(asset.id, kind) : Promise.resolve(null)),
+    [asset?.id, tracksHours, kind],
   )
 
   const save = async () => {
@@ -1163,7 +1171,7 @@ function InputForm({
       timestamp: dateToSave(date),
       notes: notes.trim() || undefined,
       assets: [
-        { id: asset.id, role: 'subject' },
+        ...(subjects ?? (asset ? [asset.id] : [])).map((id) => ({ id, role: 'subject' as const })),
         ...chosen.map((u) => ({
           id: u.lot, role: 'input' as const,
           amount: Number(u.used) > 0 ? Number(u.used) : undefined,
@@ -1179,7 +1187,7 @@ function InputForm({
     // backwards: logging an old service after the fact with a lower reading
     // than what the meter already shows now would be a regression, not an
     // update.
-    if (hasNumericValue(hours)) {
+    if (asset && hasNumericValue(hours)) {
       const current = asset.attributes?.hours
       if (current == null || Number(hours) > Number(current)) {
         await updateAsset(asset.id, {
@@ -1193,6 +1201,7 @@ function InputForm({
 
   return (
     <Sheet title={title} onClose={onClose}>
+      {picker}
       <label className="field">
         <span>What kind?</span>
         <select value={kind} onChange={(e) => setKind(e.target.value)}>
@@ -1207,7 +1216,7 @@ function InputForm({
           <input type="number" inputMode="decimal" min="0" value={hours}
             onChange={onNumericChange(setHours)} onWheel={ignoreScrollOnNumberInput}
             onKeyDown={ignoreArrowKeysOnNumberInput}
-            placeholder={asset.attributes?.hours != null ? String(asset.attributes.hours) : '850'} />
+            placeholder={asset?.attributes?.hours != null ? String(asset.attributes.hours) : '850'} />
           {kind && lastService.data && (
             <small className="hint">
               Last {kind.toLowerCase()}: {formatQty(lastService.data.hours)} hrs on{' '}
@@ -1279,7 +1288,7 @@ function InputForm({
         <textarea rows={2} value={notes} onChange={(e) => setNotes(e.target.value)}
           placeholder={notesPlaceholder} />
       </label>
-      <button className="primary" disabled={busy || !kind} onClick={run}>
+      <button className="primary" disabled={busy || !kind || (subjects != null && subjects.length === 0)} onClick={run}>
         {busy ? "Saving…" : "Save"}
       </button>
       {error && <p className="error">{error}</p>}

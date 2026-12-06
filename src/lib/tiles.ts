@@ -90,6 +90,9 @@ export const HARVESTS: Record<string, HarvestSpec> = {
 
 const FEED:  TileSpec = { kind: 'feed',   label: 'Feed',  glyph: '🌾' }
 const SELL:  TileSpec = { kind: 'sell',   label: 'Sell',  glyph: '💵' }
+// Several animals at once — a pen wormed, a herd vaccinated — rather than
+// the same visit typed on each animal's page.
+const VET:   TileSpec = { kind: 'vet',    label: 'Vet/Med', glyph: '💉' }
 const BUY:   TileSpec = { kind: 'buy',    label: 'Buy',   glyph: '🧾' }
 const NOTE:  TileSpec = { kind: 'note',   label: 'Note',  glyph: '📝' }
 // Labelled for the Farm chores list it feeds, not for the abstract act
@@ -175,7 +178,7 @@ export function tilesFor(assets: AssetLike[]): TileSpec[] {
   if (milkWorthy) tiles.push(HARVESTS.milk)
   if (plantings) tiles.push(HARVESTS.pick)
   if (honeyWorthy) tiles.push(HARVESTS.honey)
-  if (livestock) tiles.push(FEED)
+  if (livestock) tiles.push(FEED, VET)
   // Animals are sold from here too, so a farm with only livestock and an
   // empty Stores still gets the button — that farm has something to sell.
   if (stores || livestock) tiles.push(SELL)

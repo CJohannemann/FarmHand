@@ -135,6 +135,9 @@ of record, add it here in the same change.
 - Using things from Stores: feeding (several feeds at once, each its own
   record), vet/med, maintenance, apply on a crop or field, "Used on" from
   the Stores sheet. All take several items at once.
+- Several animals at once: Today's Vet/Med and Feed, and the Stores
+  sheet's "Used on", tick as many as it went to ("All Goats (3)", a herd,
+  individuals); the cost is split evenly.
 - Producing: collecting eggs, milk, honey; harvesting a planting; meat
   from processing.
 - Selling, giving away, eating at home, losing or spoiling.
