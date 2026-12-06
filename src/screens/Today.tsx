@@ -3,7 +3,7 @@ import { useSave } from '../lib/useSave'
 import { useAsync } from '../lib/useAsync'
 import {
   CATEGORIZABLE_MATERIALS, createHarvest, createLog, createPurchase, createTerm, expectedBirths, heatRecords,
-  lastHarvestWorth,
+  lastHarvestWorth, lastWeights,
   listAssets, listContacts, listTerms, lotBalances, lotIsUsedUp, plannedLogs, recentLogs,
   completeWeightSale, nameUsage, pendingWeightSales, recordDisposition, sellAsset, setLotCategory,
   type LotBalance, type WeightSale, type WeightSalePart,
@@ -274,6 +274,7 @@ export function Today({ onGoToStock, onGoToAnimal }: {
       {open === 'feed'   && <FeedForm   onDone={done} onClose={() => setOpen(null)} />}
       {open === 'sell'   && <SellForm   onDone={done} onClose={() => setOpen(null)} />}
       {open === 'vet'    && <VetForm    onDone={done} onClose={() => setOpen(null)} />}
+      {open === 'weigh'  && <WeighDayForm onDone={done} onClose={() => setOpen(null)} />}
       {open === 'buy'    && <BuySheet   onDone={done} onClose={() => setOpen(null)} />}
       {open === 'note'   && <NoteForm   onDone={done} onClose={() => setOpen(null)} />}
       {open === 'plan'   && <ChoreSheet onDone={done} onClose={() => setOpen(null)} />}
@@ -994,6 +995,78 @@ function VetForm({ onDone, onClose }: FormProps) {
           )}
         </>
       } />
+  )
+}
+
+/**
+ * Weigh day: a pen of hogs or the calves at weaning across the scale, in
+ * one sheet. Tick who's being weighed ("All Pigs (8)" or individuals),
+ * and each gets a box, its last weight beside it so a slip of the thumb
+ * (18 for 180) shows before saving. Each weight is its own weigh-in on
+ * that animal's Growth chart — the same record its own Weigh button
+ * makes. A box left empty records nothing.
+ */
+function WeighDayForm({ onDone, onClose }: FormProps) {
+  const { data: candidates } = useAsync(() => listAssets(['animal', 'group']), [])
+  const { data: last } = useAsync(() => lastWeights(), [])
+  const [picked, setPicked] = useState<string[]>([])
+  const [weights, setWeights] = useState<Record<string, string>>({})
+  const [date, setDate] = useState(todayKey())
+  // Animals one by one only: a herd or flock record isn't one animal's weight.
+  const all = candidates ?? []
+  const groupIds = new Set(all.filter((a) => a.type === 'group').map((a) => a.id))
+  const options = feedSubjectOptions(all)
+    .map((g) => ({ ...g, options: g.options.filter((o) => !groupIds.has(o.value)) }))
+    .filter((g) => g.options.length > 0)
+  const ids = subjectIdsFor(all, picked).filter((id) => !groupIds.has(id))
+  const byId = new Map(all.map((a) => [a.id, a]))
+  const weighed = ids.filter((id) => Number(weights[id]) > 0)
+
+  const save = async () => {
+    for (const id of weighed) {
+      await createLog({
+        type: 'weight',
+        name: 'Weight recorded',
+        // Noon on the day, as an animal's own Weigh button saves it.
+        timestamp: new Date(`${date}T12:00:00`),
+        assets: [{ id, role: 'subject' }],
+        quantities: [{ measure: 'weight', value: Number(weights[id]), unit: 'lb' }],
+      })
+    }
+    onDone()
+  }
+  const { run, busy, error } = useSave(save)
+
+  return (
+    <Sheet title="Weigh day" onClose={onClose}>
+      <SubjectChecklist label="Who's being weighed? — tick all" groups={options}
+        values={picked} onChange={setPicked} />
+      {ids.length > 0 && <h2 className="section">Weights (lb)</h2>}
+      {ids.map((id) => {
+        const prev = last?.[id]
+        const n = Number(weights[id])
+        return (
+          <label className="field" key={id}>
+            <span>{byId.get(id)?.name ?? 'Animal'}</span>
+            <input type="number" inputMode="decimal" min="0" value={weights[id] ?? ''}
+              onChange={onNumericChange((v: string) => setWeights({ ...weights, [id]: v }))}
+              onWheel={ignoreScrollOnNumberInput} onKeyDown={ignoreArrowKeysOnNumberInput}
+              placeholder="" />
+            <small className="hint">
+              {prev
+                ? `Last ${formatQty(prev.value)} ${prev.unit} on ${shortDate(prev.timestamp)}${n > 0
+                    ? ` · ${n >= prev.value ? '+' : ''}${formatQty(n - prev.value)} lb` : ''}`
+                : 'First weigh-in'}
+            </small>
+          </label>
+        )
+      })}
+      <DateField value={date} onChange={setDate} />
+      <button className="primary" disabled={busy || weighed.length === 0} onClick={run}>
+        {busy ? 'Saving…' : weighed.length > 1 ? `Save ${weighed.length} weights` : 'Save'}
+      </button>
+      {error && <p className="error">{error}</p>}
+    </Sheet>
   )
 }
 

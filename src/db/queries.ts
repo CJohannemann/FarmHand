@@ -1583,6 +1583,26 @@ export async function costEntries(): Promise<CostEntry[]> {
   return rows
 }
 
+/**
+ * Each animal's latest weigh-in — shown beside its box on weigh day, so a
+ * typo (18 for 180) or a pig that went backwards stands out before saving.
+ */
+export async function lastWeights(): Promise<Record<string, { value: number; unit: string; timestamp: string }>> {
+  const pg = await db()
+  const { rows } = await pg.query<{ asset_id: string; value: number; unit: string; timestamp: string }>(
+    `select la.asset_id, q.value, q.unit, l.timestamp
+       from log l
+       join log_asset la on la.log_id = l.id and la.role = 'subject'
+       join quantity q on q.log_id = l.id and q.measure = 'weight' and q.deleted_at is null
+      where l.type = 'weight' and l.deleted_at is null
+        and l.farm_id = (select id from active_farm)
+        and l.timestamp = (select max(l2.timestamp) from log l2
+                             join log_asset la2 on la2.log_id = l2.id and la2.role = 'subject'
+                            where la2.asset_id = la.asset_id and l2.type = 'weight' and l2.deleted_at is null)`,
+  )
+  return Object.fromEntries(rows.map((r) => [r.asset_id, { value: Number(r.value), unit: r.unit, timestamp: r.timestamp }]))
+}
+
 /** A weight's history for an asset, oldest first — the raw material for a growth chart. */
 export async function weightHistory(assetId: string): Promise<
   { timestamp: string; value: number; unit: string }[]
