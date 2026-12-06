@@ -6,7 +6,7 @@ import {
 import { measureForUnit } from '../lib/units'
 import { useFarmTimezone } from '../lib/weather'
 import { logDate } from './LogList'
-import { AssetSelect } from './AssetSelect'
+import { AssetChecklist } from './AssetSelect'
 import { Sheet } from './Sheet'
 import { DateField, dateToSave, todayKey } from './DateField'
 
@@ -35,7 +35,7 @@ const BOUGHT_KINDS: { id: Kind; label: string }[] = [
 ]
 
 /** What can be named as what a bought thing was used on. */
-const USED_ON = ['equipment', 'animal', 'group', 'structure', 'land'] as const
+const USED_ON = ['animal', 'group', 'structure', 'land', 'planting', 'equipment'] as const
 
 /**
  * Drawing down a lot — what used to be the whole point of a separate Stores
@@ -64,7 +64,9 @@ export function TakeFromLot({
   const [amount, setAmount] = useState(
     counted && remaining > 0 ? String(Math.min(1, remaining)) : '')
   const [value, setValue] = useState('')
-  const [usedOn, setUsedOn] = useState('')
+  // Everything it went on: two stalls, the flock and the coop. The cost is
+  // split evenly between them, the way a feeding to several is.
+  const [usedOn, setUsedOn] = useState<string[]>([])
   // A sale from Saturday entered Monday, or eggs sold on New Year's Eve
   // entered after: the record and its money go on the day it happened.
   const [date, setDate] = useState(todayKey())
@@ -74,7 +76,7 @@ export function TakeFromLot({
   const n = Number(amount)
   const over = n > remaining + 0.001
   const kinds = bought ? BOUGHT_KINDS : KINDS
-  const onSomething = bought && kind === 'home_use' && !!usedOn
+  const onSomething = bought && kind === 'home_use' && usedOn.length > 0
   // What this much of it cost, from what was paid for all of it.
   const share = paid != null && cameIn > 0 && n > 0 ? paid * (n / cameIn) : null
 
@@ -87,8 +89,8 @@ export function TakeFromLot({
         name: lot.name,
         timestamp: dateToSave(date),
         assets: [
-          { id: usedOn, role: 'subject' },
-          { id: lot.id, role: 'input', amount: n, unit },
+          ...usedOn.map((id) => ({ id, role: 'subject' as const })),
+          { id: lot.id, role: 'input' as const, amount: n, unit },
         ],
         quantities: [],
       })
@@ -140,8 +142,8 @@ export function TakeFromLot({
       </label>
 
       {bought && kind === 'home_use' && (
-        <AssetSelect value={usedOn} onChange={setUsedOn} types={[...USED_ON]}
-          label="Used on (optional)" />
+        <AssetChecklist values={usedOn} onChange={setUsedOn} types={[...USED_ON]}
+          label="Used on (optional) — tick all it went on" />
       )}
 
       <label className="field">

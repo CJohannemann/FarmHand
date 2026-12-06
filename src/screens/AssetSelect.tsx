@@ -194,3 +194,47 @@ export function AssetSelect({
     </label>
   )
 }
+
+/**
+ * The same list as AssetSelect, as checkboxes: more than one at once.
+ * Barn lime spread in two stalls, one bag of grit across the whole flock
+ * and the coop — a dropdown made someone pick one and leave the rest off.
+ * Same sections, same filtering (live, not split-off group members, not
+ * outside sires) as the dropdown, so it lists what a farm is used to.
+ */
+export function AssetChecklist({ values, onChange, types, label }: {
+  values: string[]
+  onChange: (v: string[]) => void
+  types?: AssetType[]
+  label: string
+}) {
+  const { data } = useAsync(() => listAssets(types), [types?.join(',')])
+  const live = (data ?? []).filter((a) => a.status === 'active' && !a.parent_id
+    && !a.attributes?.external && a.attributes?.origin !== 'service')
+  const groups = byKind(live)
+  const toggle = (id: string) =>
+    onChange(values.includes(id) ? values.filter((v) => v !== id) : [...values, id])
+
+  return (
+    <div className="field">
+      <span>{label}</span>
+      <div className="checklist">
+        {groups.map((g) => (
+          <fieldset key={g.label}>
+            {groups.length > 1 && <legend>{g.label}</legend>}
+            {g.assets.map((a) => (
+              <label key={a.id} className="check">
+                <input type="checkbox" checked={values.includes(a.id)} onChange={() => toggle(a.id)} />
+                <span>{a.name}</span>
+              </label>
+            ))}
+          </fieldset>
+        ))}
+        {data && live.length === 0 && <p className="hint">Nothing added yet — see Inventory.</p>}
+      </div>
+      {values.length > 1 && (
+        <small className="hint">{values.length} picked — the cost is split evenly between them.</small>
+      )}
+    </div>
+  )
+}
