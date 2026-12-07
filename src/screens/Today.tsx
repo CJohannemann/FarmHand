@@ -1137,13 +1137,36 @@ interface PurchaseLine {
  */
 function BuySheet({ onDone, onClose }: FormProps) {
   const [detailed, setDetailed] = useState(false)
-  // A scanned receipt split by kind, handed from the quick sheet.
+  // A scanned receipt split into lines, handed from the quick sheet.
   const [start, setStart] = useState<DetailedStart | undefined>()
-  return detailed
-    ? <BuyForm onDone={onDone} onClose={onClose} start={start}
-        onQuick={() => { setDetailed(false); setStart(undefined) }} />
-    : <QuickBuy onDone={onDone} onClose={onClose}
-        onDetailed={(st) => { setStart(st); setDetailed(true) }} />
+  // Bumped when the line-by-line sheet should start over — a different
+  // receipt, not the same one opened again.
+  const [round, setRound] = useState(0)
+  const [opened, setOpened] = useState(false)
+  // Both sheets stay mounted, only one shown. Swapping one for the other
+  // threw the first away: "‹ Just the receipt total" lost the photo, the
+  // scan and everything filled in, and meant photographing it again; going
+  // back to the lines lost what had been removed or changed there.
+  return (
+    <>
+      <div hidden={detailed}>
+        <QuickBuy onDone={onDone} onClose={onClose}
+          onDetailed={(st) => {
+            // The same receipt again keeps its lines as they were left;
+            // a new scan (or a scan where there was none) starts fresh.
+            if (st?.scan !== start?.scan || (!st && start)) { setStart(st); setRound((r) => r + 1) }
+            setOpened(true)
+            setDetailed(true)
+          }} />
+      </div>
+      {opened && (
+        <div hidden={!detailed}>
+          <BuyForm key={round} onDone={onDone} onClose={onClose} start={start}
+            onQuick={() => setDetailed(false)} />
+        </div>
+      )}
+    </>
+  )
 }
 
 function BuyForm({ onDone, onClose, onQuick, start }: FormProps & {
