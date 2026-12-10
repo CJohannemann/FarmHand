@@ -2807,6 +2807,31 @@ export async function saleTermsFor(logId: string): Promise<SaleTerms | null> {
 
 /** Merges into a log's attributes rather than replacing them — a sale's
  * buyer, share and split_id ride there too. */
+/**
+ * Who a sale (or eggs sold, given away or traded out of Stores) went to,
+ * and which of those it was — for Edit record. null buyer when none was
+ * put down.
+ */
+export async function logBuyerFor(logId: string): Promise<{ buyer: string | null; disposition: string | null }> {
+  const pg = await db()
+  const { rows } = await pg.query<{ buyer: string | null; disposition: string | null }>(
+    `select attributes->>'buyer' as buyer, attributes->>'disposition' as disposition
+       from log where id = $1 and farm_id = (select id from active_farm)`,
+    [logId],
+  )
+  return rows[0] ?? { buyer: null, disposition: null }
+}
+
+/**
+ * Sets or clears who a sale went to, after the fact: the buyer left off
+ * when it was entered, or the wrong one picked. The buyer is kept by name
+ * on the log (see recordDisposition and sellAsset), so Buyers and Money in
+ * pick it up from there.
+ */
+export async function setLogBuyer(logId: string, buyer: string | null): Promise<void> {
+  await mergeLogAttributes(logId, { buyer: buyer?.trim() || undefined })
+}
+
 async function mergeLogAttributes(logId: string, patch: Record<string, unknown>) {
   const pg = await db()
   const { rows } = await pg.query<{ attributes: Record<string, unknown> | string | null }>(

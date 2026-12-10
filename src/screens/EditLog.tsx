@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useAsync } from '../lib/useAsync'
 import {
-  addReceipt, CATEGORIZABLE_MATERIALS, deleteLog, deleteReceipt, inputsFor, listTerms, lotBalances, purchaseLotFor, quantitiesFor,
+  addReceipt, CATEGORIZABLE_MATERIALS, deleteLog, deleteReceipt, listContacts, logBuyerFor, setLogBuyer, inputsFor, listTerms, lotBalances, purchaseLotFor, quantitiesFor,
   setInputAmount,
   receiptsForLog, saleTermsFor, serviceCostFor, setLotCategory, setQuantity, setSaleByWeight,
   setSalePrice, purchaseProjectFor, setPurchaseItem, setPurchasesProject,
@@ -14,7 +14,8 @@ import {
   formatMoney, formatQty, hasNumericValue, ignoreArrowKeysOnNumberInput, ignoreScrollOnNumberInput, sanitizeNumeric,
 } from '../lib/numeric'
 import { measureForUnit } from '../lib/units'
-import { AssetSelect } from './AssetSelect'
+import { AssetSelect, OTHER } from './AssetSelect'
+import { BuyerSelect, EMPTY_BUYER_DRAFT, resolveBuyer, type BuyerDraft } from './BuyerSelect'
 import { ReceiptCapture } from './ReceiptCapture'
 import { ImageViewer } from './ImageViewer'
 import { NEW_PROJECT, ProjectSelect, resolveProject } from './ProjectSelect'
@@ -126,6 +127,35 @@ export function EditLog({
     [log.id, log.type],
   )
   const [cost, setCost] = useState('')
+
+  // Who it went to: a sale, or eggs sold, given away or traded out of
+  // Stores. Settable after the fact — left off when it was entered, or the
+  // wrong one picked — with the same picker the Sell sheet uses.
+  const buyerInfo = useAsync(
+    () => (log.type === 'sale' || log.type === 'disposition' ? logBuyerFor(log.id) : Promise.resolve(null)),
+    [log.id, log.type],
+  )
+  const hasBuyer = log.type === 'sale'
+    || (log.type === 'disposition' && ['sold', 'given', 'traded', 'Sold'].includes(buyerInfo.data?.disposition ?? (log.name ?? '')))
+  const contacts = useAsync(() => (hasBuyer ? listContacts() : Promise.resolve([])), [hasBuyer])
+  const [buyerId, setBuyerId] = useState('')
+  const [buyerDraft, setBuyerDraft] = useState<BuyerDraft>(EMPTY_BUYER_DRAFT)
+  const [buyerReady, setBuyerReady] = useState(false)
+  // Only a buyer actually changed is saved — so opening and saving a sale
+  // never turns a name typed before buyers were kept into a new contact.
+  const [buyerTouched, setBuyerTouched] = useState(false)
+  const currentBuyer = buyerInfo.data?.buyer ?? null
+  // Starts on the buyer the record already has, once both have loaded:
+  // picked from the list when they're in it, as "someone new" with their
+  // name filled in when they aren't (a buyer typed before contacts kept).
+  useEffect(() => {
+    if (buyerReady || !hasBuyer || !buyerInfo.data || !contacts.data) return
+    const name = buyerInfo.data.buyer?.trim() ?? ''
+    const match = contacts.data.find((c) => c.name.trim().toLowerCase() === name.toLowerCase())
+    setBuyerId(!name ? '' : match ? match.id : OTHER)
+    if (name && !match) setBuyerDraft({ ...EMPTY_BUYER_DRAFT, name })
+    setBuyerReady(true)
+  }, [buyerReady, hasBuyer, buyerInfo.data, contacts.data])
 
   // What a feeding, vet visit or maintenance record used from Stores, and
   // how much of each — editable, and more can be added (the filter
@@ -249,6 +279,13 @@ export function EditLog({
       const lotRow = (stores.data ?? []).find((l) => l.id === a.lot)
       await setInputAmount(log.id, a.lot, Number(a.used) > 0 ? Number(a.used) : null, lotRow?.unit ?? null)
       changed = true
+    }
+    if (hasBuyer && buyerReady && buyerTouched) {
+      const next = (await resolveBuyer(contacts.data ?? [], buyerId, buyerDraft)) ?? null
+      if ((next ?? '') !== (currentBuyer ?? '')) {
+        await setLogBuyer(log.id, next)
+        changed = true
+      }
     }
     if (serviceCost.data && hasNumericValue(cost)
         && Number(cost) !== serviceCost.data.value) {
@@ -481,11 +518,20 @@ export function EditLog({
         </>
       )}
 
+      {hasBuyer && buyerReady && (
+        <BuyerSelect contacts={contacts.data ?? []} buyerId={buyerId}
+          onBuyerId={(v) => { setBuyerId(v); setBuyerTouched(true) }}
+          draft={buyerDraft} onDraft={(d) => { setBuyerDraft(d); setBuyerTouched(true) }} />
+      )}
+
       {(qtys.data ?? []).filter((q) => !(salePriced && isWeightPricedQty(q))).map((q) => (
         <label className="field" key={q.id}>
           <span>{q.measure === 'hours' ? 'Hour meter'
             : log.type === 'harvest' && q.measure === 'price' ? 'Worth of this harvest'
-            : q.label ?? q.measure} ({q.unit})</span>
+            : q.measure === 'price' && q.unit === 'USD'
+              ? (log.type === 'purchase' ? 'Paid' : log.type === 'disposition' && hasBuyer && buyerInfo.data?.disposition !== 'sold' ? 'Worth' : 'Sold for')
+            : q.label ?? (q.measure === 'count' || q.measure === 'weight' || q.measure === 'volume' ? 'Quantity' : q.measure)}
+            {' '}({q.unit === 'USD' ? '$' : q.unit})</span>
           <input
             type="number" inputMode="decimal" min="0"
             value={edited[q.id] ?? String(q.value)}
