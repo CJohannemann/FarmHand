@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { useAsync } from '../lib/useAsync'
 import {
   addReceipt, CATEGORIZABLE_MATERIALS, deleteLog, deleteReceipt, listContacts, logBuyerFor, setLogBuyer, inputsFor, listTerms, lotBalances, purchaseLotFor, quantitiesFor,
-  setInputAmount,
+  setInputAmount, nameUsage, setLotSupplier,
   receiptsForLog, saleTermsFor, serviceCostFor, setLotCategory, setQuantity, setSaleByWeight,
   setSalePrice, purchaseProjectFor, setPurchaseItem, setPurchasesProject,
   stampEdited, updateLog,
@@ -15,6 +15,7 @@ import {
 } from '../lib/numeric'
 import { measureForUnit } from '../lib/units'
 import { AssetSelect, OTHER } from './AssetSelect'
+import { NameInput } from './NameInput'
 import { BuyerSelect, EMPTY_BUYER_DRAFT, resolveBuyer, type BuyerDraft } from './BuyerSelect'
 import { ReceiptCapture } from './ReceiptCapture'
 import { ImageViewer } from './ImageViewer'
@@ -127,6 +128,11 @@ export function EditLog({
     [log.id, log.type],
   )
   const [cost, setCost] = useState('')
+
+  // Where a purchase was bought: left off, or spelled differently from the
+  // farm's usual name. Offers the stores already used, like the Buy sheet.
+  const storesUsed = useAsync(() => (log.type === 'purchase' ? nameUsage('store') : Promise.resolve([])), [log.type])
+  const [store, setStore] = useState<string | null>(null)
 
   // Who it went to: a sale, or eggs sold, given away or traded out of
   // Stores. Settable after the fact — left off when it was entered, or the
@@ -286,6 +292,10 @@ export function EditLog({
         await setLogBuyer(log.id, next)
         changed = true
       }
+    }
+    if (lot.data && store != null && store.trim() !== (lot.data.supplier ?? '')) {
+      await setLotSupplier(lot.data.assetId, store.trim() || null)
+      changed = true
     }
     if (serviceCost.data && hasNumericValue(cost)
         && Number(cost) !== serviceCost.data.value) {
@@ -570,6 +580,11 @@ export function EditLog({
       )}
 
       {canAddReceipt && <ReceiptCapture onChange={setNewReceipt} />}
+
+      {lot.data && (
+        <NameInput label="Store (optional)" value={store ?? lot.data.supplier ?? ''} onChange={setStore}
+          used={storesUsed.data ?? []} placeholder="Tractor Supply" noun="store" />
+      )}
 
       {log.type === 'purchase' && !projectOf.loading && (
         <ProjectSelect value={project} onChange={setProject}

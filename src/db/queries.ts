@@ -856,6 +856,8 @@ export interface PurchaseLot {
   category: string | null
   /** 'service' for money spent on the place (not in Stores), else stock. */
   origin: string
+  /** Where it was bought — kept on the lot (see createPurchase). */
+  supplier: string | null
 }
 
 /**
@@ -881,6 +883,7 @@ export async function purchaseLotFor(logId: string): Promise<PurchaseLot | null>
     material: (r.attributes?.material as string | undefined) ?? null,
     category: (r.attributes?.category as string | undefined) ?? null,
     origin: (r.attributes?.origin as string | undefined) ?? 'purchased',
+    supplier: (r.attributes?.supplier as string | undefined) ?? null,
   }
 }
 
@@ -982,6 +985,23 @@ export async function setLotCategory(assetId: string, category: string | null) {
   const attributes: Record<string, unknown> = { ...(rows[0]?.attributes ?? {}) }
   if (category) attributes.category = category
   else delete attributes.category
+  await updateAsset(assetId, { attributes })
+}
+
+/**
+ * Sets or clears where a purchase was bought, after the fact — the store
+ * left off, or "TSC" typed where the farm says "Tractor Supply". Kept on
+ * the lot, where createPurchase puts it, so Receipts, projects' By store
+ * and the tax export all read it from there.
+ */
+export async function setLotSupplier(assetId: string, supplier: string | null) {
+  const pg = await db()
+  const { rows } = await pg.query<{ attributes: Record<string, unknown> }>(
+    `select attributes from asset where id = $1`, [assetId],
+  )
+  const attributes: Record<string, unknown> = { ...(rows[0]?.attributes ?? {}) }
+  if (supplier?.trim()) attributes.supplier = supplier.trim()
+  else delete attributes.supplier
   await updateAsset(assetId, { attributes })
 }
 
