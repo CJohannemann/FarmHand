@@ -102,7 +102,8 @@ function AlertsPanel() {
       <h2 style={{ marginTop: '1.5rem' }}>Phone alerts</h2>
       <p className="hint">
         A notification on this phone a week before an animal is due to come
-        into heat, so there's time to plan.
+        into heat, a week before one is due to give birth, and on the day
+        she's due.
       </p>
       {homeScreen ? (
         <p className="notice">

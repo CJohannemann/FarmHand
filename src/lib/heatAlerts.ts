@@ -39,6 +39,9 @@ const ymd = (d: Date) =>
 export function heatAlerts(animals: HeatAlertAnimal[], now: Date = new Date()): HeatAlert[] {
   const out: HeatAlert[] = []
   for (const a of animals) {
+    // The sender also hands over animals only ever bred, for their births
+    // (lib/birthAlerts.ts). Heats are followed once one has been recorded.
+    if (!a.lastHeat) continue
     const o = heatOutlook(a, now)
     if (!o || o.days < 0 || o.days > HEAT_LEAD_DAYS) continue
     const when = o.date.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' })

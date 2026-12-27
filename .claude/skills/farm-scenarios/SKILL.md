@@ -145,7 +145,8 @@ of record, add it here in the same change.
 - Selling, giving away, eating at home, losing or spoiling.
 - Breeding, heat, births and due dates.
 - Chores, the calendar, phone notifications. Heat reminders repeat every
-  cycle until she's bred or they're stopped on her page.
+  cycle until she's bred or they're stopped on her page. Births alert a
+  week ahead and on the due date.
 - Records: every record editable afterwards (Records and the history on
   each page), and Analytics adding it up (costs, what to charge, cost
   per animal or per harvest).

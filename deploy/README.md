@@ -296,7 +296,8 @@ afterwards, or the next promotion will refuse as a non-fast-forward.
 ## Phone notifications
 
 A notification on everyone's phone a week before an animal is due to come
-into heat. A daily timer runs `deploy/selfhost/notify.sh`, which runs
+into heat, a week before one is due to give birth, and on the day she's
+due (`src/lib/birthAlerts.ts`). A daily timer runs `deploy/selfhost/notify.sh`, which runs
 `send-notifications.ts`: it works out who is a week from a heat (the same
 arithmetic the app shows, from `src/lib/heatAlerts.ts`) and sends each one
 once, to every phone on that farm that turned alerts on. The same setup as

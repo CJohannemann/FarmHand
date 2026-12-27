@@ -2,7 +2,9 @@
 // heat around Sat, Nov 21", a week ahead, to everyone on her farm who
 // turned alerts on (Settings > Phone alerts). Each expected heat is sent
 // once — see src/lib/heatAlerts.ts, which decides what is due and is the
-// same heat arithmetic the app shows, imported rather than copied.
+// same heat arithmetic the app shows, imported rather than copied. And
+// "Daisy is due to farrow in 7 days", a week ahead and on the day
+// (src/lib/birthAlerts.ts).
 //
 // Database access is PropertyManagement's pattern: docker compose exec
 // psql as postgres (which reads across farms, deliberately past the
@@ -17,7 +19,8 @@ import { readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import webpush from 'web-push'
-import { heatAlerts, type HeatAlertAnimal } from '../../src/lib/heatAlerts.ts'
+import { birthAlerts, type BirthAlertAnimal } from '../../src/lib/birthAlerts.ts'
+import { heatAlerts } from '../../src/lib/heatAlerts.ts'
 
 const HERE = dirname(fileURLToPath(import.meta.url))
 const DRY = process.argv.includes('--dry-run')
@@ -59,16 +62,22 @@ if (!DRY) {
   webpush.setVapidDetails(subject, env.VAPID_PUBLIC_KEY, env.VAPID_PRIVATE_KEY)
 }
 
-// Every animal with a heat on record, on a farm where somebody has a phone
-// to send to: her last heat and last breeding, and her farm's timezone.
-interface Row extends HeatAlertAnimal { timezone: string | null }
+// Every animal with a heat or a breeding on record, on a farm where
+// somebody has a phone to send to: her last of each, when her latest
+// recorded young were born, and her farm's timezone.
+interface Row extends BirthAlertAnimal { timezone: string | null }
 const animals: Row[] = JSON.parse(psql(`
   select coalesce(jsonb_agg(r), '[]') from (
     select a.farm_id as "farmId", f.timezone, a.id as "assetId", a.name,
            a.attributes->>'species' as species,
            a.attributes->>'heatStopped' as "heatStopped",
            max(case when l.type = 'heat' then l.timestamp end) as "lastHeat",
-           max(case when l.type = 'breeding' then l.timestamp end) as "lastBred"
+           max(case when l.type = 'breeding' then l.timestamp end) as "lastBred",
+           (select max(b.timestamp) from asset k
+              join log_asset kb on kb.asset_id = k.id and kb.role = 'subject'
+              join log b on b.id = kb.log_id and b.type = 'birth' and b.deleted_at is null
+             where k.farm_id = a.farm_id and k.deleted_at is null
+               and k.attributes->>'damId' = a.id::text) as "lastBorn"
       from asset a
       join farm f on f.id = a.farm_id
       join log_asset la on la.asset_id = a.id and la.role = 'subject'
@@ -78,7 +87,6 @@ const animals: Row[] = JSON.parse(psql(`
        ${DRY ? '' : `and exists (select 1 from farm_member fm join push_subscription ps on ps.user_id = fm.user_id
                                   where fm.farm_id = a.farm_id)`}
      group by a.farm_id, f.timezone, a.id, a.name, a.attributes
-    having max(case when l.type = 'heat' then l.timestamp end) is not null
   ) r;`).trim())
 
 // Worked out farm by farm in that farm's own timezone: "in 7 days" counts
@@ -90,7 +98,7 @@ for (const a of animals) {
 }
 const due = [...byZone].flatMap(([tz, rows]) => {
   process.env.TZ = tz
-  return heatAlerts(rows)
+  return [...heatAlerts(rows), ...birthAlerts(rows)]
 })
 if (due.length === 0) process.exit(0)
 
