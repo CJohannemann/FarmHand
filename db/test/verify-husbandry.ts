@@ -202,6 +202,9 @@ console.log('\nHeats')
   const bred = cow('2026-11-02', '2026-11-03')
   check('bred the morning after: watch for a return one cycle after breeding',
     bred?.kind === 'return' && ymd(bred?.date) === '2026-11-24', `${bred?.kind} ${ymd(bred?.date)}`)
+  const showing = cow('2026-11-04', '2026-11-01')
+  check('still in heat 3 days after breeding is the same heat', showing?.kind === 'return' && ymd(showing?.date) === '2026-11-22',
+    `${showing?.kind} ${ymd(showing?.date)}`)
   check('a return check that has passed says nothing more (she settled)', cow('2026-10-01', '2026-10-01') === null)
   check('a breeding before the last heat does not count — she came back',
     cow('2026-11-02', '2026-10-12')?.kind === 'heat')

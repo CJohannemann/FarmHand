@@ -73,9 +73,14 @@ const animals: Row[] = JSON.parse(psql(`
            a.attributes->>'heatStopped' as "heatStopped",
            max(case when l.type = 'heat' then l.timestamp end) as "lastHeat",
            max(case when l.type = 'breeding' then l.timestamp end) as "lastBred",
-           (select max(b.timestamp) from asset k
-              join log_asset kb on kb.asset_id = k.id and kb.role = 'subject'
-              join log b on b.id = kb.log_id and b.type = 'birth' and b.deleted_at is null
+           -- Birthday is optional when young are added; without one, the day
+           -- they were added is the best there is.
+           (select max(coalesce(
+                     (select max(b.timestamp) from log_asset kb
+                        join log b on b.id = kb.log_id and b.type = 'birth' and b.deleted_at is null
+                       where kb.asset_id = k.id and kb.role = 'subject'),
+                     k.created_at))
+              from asset k
              where k.farm_id = a.farm_id and k.deleted_at is null
                and k.attributes->>'damId' = a.id::text) as "lastBorn"
       from asset a

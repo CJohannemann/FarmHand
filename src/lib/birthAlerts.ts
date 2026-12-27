@@ -8,7 +8,7 @@
  * date — and a missed run sends it the next day. Dates are the farm's: the
  * sender sets the process to the farm's timezone first, as for heats.
  */
-import { daysUntil, dueDate, gestationFor, gestationSentence } from './husbandry.ts'
+import { cameBackIntoHeat, daysUntil, dueDate, gestationFor, gestationSentence } from './husbandry.ts'
 import type { HeatAlert, HeatAlertAnimal } from './heatAlerts.ts'
 
 export const BIRTH_LEAD_DAYS = 7
@@ -16,7 +16,10 @@ export const BIRTH_LEAD_DAYS = 7
 export const BIRTH_LATE_DAYS = 2
 
 export interface BirthAlertAnimal extends HeatAlertAnimal {
-  /** The latest birthday among her recorded young, or null. */
+  /**
+   * When her latest recorded young were born, or null: the birthday, or
+   * the day they were added when no birthday was put down.
+   */
   lastBorn: string | null
 }
 
@@ -26,12 +29,13 @@ const ymd = (d: Date) =>
 /** Whether that breeding can still be carrying, as far as the records say. */
 function stillExpecting(a: BirthAlertAnimal): boolean {
   if (!a.lastBred) return false
-  const bred = new Date(a.lastBred)
-  // Back in heat after it: it didn't take. (A day's grace: the same heat
-  // seen the morning after she was bred — as heatOutlook counts it.)
-  if (a.lastHeat && daysUntil(new Date(a.lastHeat), bred) > 1) return false
-  // Her young are already on the farm: she came early.
-  if (a.lastBorn && daysUntil(new Date(a.lastBorn), bred) > 0) return false
+  // Back in heat a cycle after it: it didn't take.
+  if (a.lastHeat && cameBackIntoHeat(a.species, a.lastHeat, a.lastBred)) return false
+  // Her young are already on the farm: she came early. Only young from the
+  // back half of the term can be this breeding's — chicks from an earlier
+  // clutch hatching days after she's set again are not.
+  const term = gestationFor(a.species)
+  if (term && a.lastBorn && daysUntil(new Date(a.lastBorn), new Date(a.lastBred)) > term.days / 2) return false
   return true
 }
 

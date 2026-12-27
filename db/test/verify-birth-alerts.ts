@@ -36,6 +36,15 @@ check('eggs hatch', at('2026-09-15', sow('2026-09-01', { species: 'Chicken' }))?
 console.log('\nNone when she isn\'t carrying')
 check('back in heat after it: it didn\'t take', !at('2026-12-17', sow('2026-09-01', { heat: '2026-09-22' })))
 check('the heat she was bred at doesn\'t count', !!at('2026-12-17', sow('2026-09-01', { heat: '2026-09-02' })))
+check('a mare still showing 3 days after she was bred is still expecting',
+  at('2027-05-01', sow('2026-06-01', { species: 'Horse', heat: '2026-06-04' }))?.title === 'Rosie is due to foal in 6 days',
+  at('2027-05-01', sow('2026-06-01', { species: 'Horse', heat: '2026-06-04' }))?.title)
+check('and gets no "may come into heat" while she carries',
+  heatAlerts([sow('2026-06-01', { species: 'Horse', heat: '2026-06-04' })], day('2026-07-10')).length === 0)
+check('chicks from an earlier clutch don\'t stand for this one',
+  !!at('2026-09-15', sow('2026-09-01', { species: 'Chicken', born: '2026-09-03' }))
+  && !!at('2026-09-22', sow('2026-09-01', { species: 'Chicken', born: '2026-09-03' })))
+check('this clutch hatching a day early does', !at('2026-09-22', sow('2026-09-01', { species: 'Chicken', born: '2026-09-21' })))
 check('her young already recorded', !at('2026-12-24', sow('2026-09-01', { born: '2026-12-21' })))
 check('last year\'s litter doesn\'t count', !!at('2026-12-24', sow('2026-09-01', { born: '2026-01-10' })))
 check('never bred, or no known term', !at('2026-12-17', sow(null)) && !at('2026-12-17', sow('2026-09-01', { species: 'Emu' })))

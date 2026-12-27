@@ -349,6 +349,18 @@ const addDays = (from: Date | string, days: number): Date | null => {
 export const HEAT_LEAD_DAYS = 7
 export const HEAT_GRACE_DAYS = 2
 
+/**
+ * Whether a heat came late enough after a breeding to mean it didn't take.
+ *
+ * A heat lasts: two or three days in a sow, up to a week in a mare. One
+ * written down a few days after she was bred is still the heat she was
+ * bred at. A breeding that failed shows a cycle later, so only a heat more
+ * than half a cycle on counts as coming back.
+ */
+export function cameBackIntoHeat(species: string | null, heat: string | Date, bred: string | Date): boolean {
+  return daysUntil(new Date(heat), new Date(bred)) > (heatCycleFor(species)?.days ?? 21) / 2
+}
+
 /** Her latest heat or breeding — what a stop applies to. Null with neither. */
 export function lastHeatEvent(row: { lastHeat: string | null; lastBred: string | null }): string | null {
   const both = [row.lastHeat, row.lastBred].filter((t): t is string => !!t)
@@ -372,7 +384,7 @@ export function heatRemindersStopped(
  * What to watch her for next, from her last recorded heat and her last
  * breeding:
  *
- *   - 'return' — she was bred at (or after) her last heat. One cycle on is
+ *   - 'return' — she was bred at (or after) her last heat (cameBackIntoHeat). One cycle on is
  *     when she would come back into heat if it didn't take. If she doesn't,
  *     she has most likely settled; once that window is past this says
  *     nothing more, and her due date takes over.
@@ -394,9 +406,9 @@ export function heatOutlook(
   if (!cycle || heatRemindersStopped(row)) return null
   const heat = row.lastHeat ? new Date(row.lastHeat) : null
   const bred = row.lastBred ? new Date(row.lastBred) : null
-  // Bred at that heat counts as bred after it: a heat seen in the evening
-  // and a breeding the next morning are the same heat.
-  const bredSince = !!bred && (!heat || daysUntil(heat, bred) <= 1)
+  // Bred at that heat counts as bred after it, even when the heat was
+  // written down a few days later than the breeding.
+  const bredSince = !!bred && (!heat || !cameBackIntoHeat(row.species, heat, bred))
   if (bredSince) {
     const date = addDays(bred!, cycle.days)
     if (!date) return null
