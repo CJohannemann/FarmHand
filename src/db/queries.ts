@@ -2323,6 +2323,24 @@ export interface HeatRecord {
   species: string | null
   lastHeat: string | null
   lastBred: string | null
+  heatStopped: string | null
+}
+
+/**
+ * Stops an animal's heat reminders (Today, the calendar, the phone) or,
+ * with null, starts them again. `after` is the heat or breeding they're
+ * stopped for: a later one starts them by itself (heatRemindersStopped).
+ * Kept on the animal, so it syncs and holds for everyone on the farm.
+ */
+export async function setHeatStopped(assetId: string, after: string | null): Promise<void> {
+  const pg = await db()
+  const { rows } = await pg.query<{ attributes: Record<string, unknown> }>(
+    `select attributes from asset where id = $1`, [assetId],
+  )
+  const attributes: Record<string, unknown> = { ...(rows[0]?.attributes ?? {}) }
+  if (after) attributes.heatStopped = after
+  else delete attributes.heatStopped
+  await updateAsset(assetId, { attributes })
 }
 
 /**
@@ -2335,6 +2353,7 @@ export async function heatRecords(): Promise<HeatRecord[]> {
   const { rows } = await pg.query<HeatRecord>(
     `select a.id as "assetId", a.name as "name",
             a.attributes->>'species' as "species",
+            a.attributes->>'heatStopped' as "heatStopped",
             max(case when l.type = 'heat' then l.timestamp end) as "lastHeat",
             max(case when l.type = 'breeding' then l.timestamp end) as "lastBred"
        from asset a

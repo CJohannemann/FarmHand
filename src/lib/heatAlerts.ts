@@ -21,6 +21,8 @@ export interface HeatAlertAnimal {
   species: string | null
   lastHeat: string | null
   lastBred: string | null
+  /** Set when her reminders were stopped — see heatRemindersStopped. */
+  heatStopped?: string | null
 }
 
 export interface HeatAlert {

@@ -182,7 +182,22 @@ console.log('\nHeats')
   check('next heat is one cycle on', next?.kind === 'heat' && ymd(next?.date) === '2026-11-23' && next?.days === 9, ymd(next?.date))
   const missed = cow('2026-10-01')
   check('an unrecorded heat is carried forward a cycle', ymd(missed?.date) === '2026-11-12' && missed?.days === -2, ymd(missed?.date))
-  check('but not forever: a heat from last spring predicts nothing', cow('2026-04-01') === null)
+  const spring = cow('2026-04-01')
+  check('and keeps coming round until she is bred: a heat from last spring still has a next one',
+    ymd(spring?.date) === '2026-11-18' && spring?.days === 4, `${ymd(spring?.date)} ${spring?.days}`)
+  check('at any age it is the next one, never one already past', Array.from({ length: 400 }, (_, i) => {
+    const o = heatOutlook({ species: 'Pig', lastHeat: new Date(2026, 10, 14 - i, 12).toISOString(), lastBred: null }, now)
+    return !!o && o.days >= -2 && o.days <= 21
+  }).every(Boolean))
+
+  const stoppedAt = (lastHeat: string, lastBred: string | null, stopped: string) => heatOutlook({
+    species: 'Pig', lastHeat: day(lastHeat).toISOString(), lastBred: lastBred && day(lastBred).toISOString(),
+    heatStopped: day(stopped).toISOString() }, now)
+  check('stopped: nothing more for that heat', stoppedAt('2026-10-31', null, '2026-10-31') === null)
+  check('a later heat starts it again', stoppedAt('2026-11-10', null, '2026-10-31')?.kind === 'heat')
+  check('so does a later breeding', stoppedAt('2026-10-31', '2026-11-10', '2026-10-31')?.kind === 'return')
+  check('a synced timestamp (+00:00) is the same moment', heatOutlook({ species: 'Pig',
+    lastHeat: '2026-10-31T17:00:00+00:00', lastBred: null, heatStopped: '2026-10-31T17:00:00.000Z' }, now) === null)
 
   const bred = cow('2026-11-02', '2026-11-03')
   check('bred the morning after: watch for a return one cycle after breeding',

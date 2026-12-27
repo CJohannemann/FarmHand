@@ -66,6 +66,7 @@ const animals: Row[] = JSON.parse(psql(`
   select coalesce(jsonb_agg(r), '[]') from (
     select a.farm_id as "farmId", f.timezone, a.id as "assetId", a.name,
            a.attributes->>'species' as species,
+           a.attributes->>'heatStopped' as "heatStopped",
            max(case when l.type = 'heat' then l.timestamp end) as "lastHeat",
            max(case when l.type = 'breeding' then l.timestamp end) as "lastBred"
       from asset a

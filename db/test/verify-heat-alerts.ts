@@ -30,6 +30,22 @@ check('the same heat seen on a later day has the same key, so it is sent once',
   heatAlerts([cow('2026-10-31')], day('2026-11-16'))[0]?.key === a?.key)
 check('a heat already past gets nothing', heatAlerts([cow('2026-10-22')], now).length === 0)
 
+console.log('\nEvery cycle, until she is bred or it is stopped')
+{
+  // One heat on record, the sender run every day for half a year.
+  const sentOver = (row: ReturnType<typeof cow>) => {
+    const keys = new Set<string>()
+    for (let i = 0; i < 180; i++) for (const x of heatAlerts([row], new Date(2026, 10, 1 + i, 12))) keys.add(x.key)
+    return [...keys]
+  }
+  const open = sentOver(cow('2026-10-31'))
+  check('one alert a cycle, for as long as she is open',
+    open.slice(0, 3).join() === 'F:A:heat:2026-11-21,F:A:heat:2026-12-12,F:A:heat:2027-01-02' && open.length >= 8, `${open.length} in 180 days`)
+  const bredKeys = sentOver(cow('2026-10-31', '2026-11-21'))
+  check('bred: one return check, then quiet', bredKeys.join() === 'F:A:return:2026-12-12', bredKeys.join())
+  check('stopped: none', sentOver(cow('2026-10-31', null, { heatStopped: day('2026-10-31').toISOString() })).length === 0)
+}
+
 console.log('\nAfter breeding')
 const [r] = heatAlerts([cow('2026-10-30', '2026-10-31')], now)
 check('a return to heat is watched for a week ahead too', r?.title === 'Watch Daisy for a return to heat'

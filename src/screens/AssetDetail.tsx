@@ -2,7 +2,7 @@ import { useMemo, useRef, useState, type ReactNode } from 'react'
 import { useSave } from '../lib/useSave'
 import { useAsync } from '../lib/useAsync'
 import {
-  archiveAsset, assetCosts, childAssets, lastHarvestWorth, raisedCost, saleSummary, type SaleSummary, createAsset, createHarvest, createLog,
+  archiveAsset, assetCosts, childAssets, setHeatStopped, lastHarvestWorth, raisedCost, saleSummary, type SaleSummary, createAsset, createHarvest, createLog,
   createPurchase, findOrCreateExternalParent, getAsset, lastServiceHours, listContacts,
   listTerms, logsForAsset, lotBalances, offspringOf, sellAsset, updateAsset,
   productionHistory, weightHistory, type AssetEvent,
@@ -16,7 +16,7 @@ import { rollingDaily } from '../lib/production'
 import { groupUnits, measureForUnit } from '../lib/units'
 import {
   dueDate, dueLabel, daysUntil, gestationFor, gestationSentence, heatCycleFor, heatIntervals,
-  heatOutlook, heatSentence, sexRole, OVERDUE_GRACE_DAYS, type Gestation,
+  heatOutlook, heatRemindersStopped, heatSentence, lastHeatEvent, sexRole, OVERDUE_GRACE_DAYS, type Gestation,
 } from '../lib/husbandry'
 import {
   formatMoney, formatQty, hasNumericValue, ignoreArrowKeysOnNumberInput,
@@ -167,9 +167,20 @@ export function AssetDetail({
   // she is expecting past the point a return to heat would show: by then
   // the due date is the story.
   const heats = (events.data ?? []).filter((e) => e.type === 'heat')
-  const outlook = heatable && heats.length > 0
-    ? heatOutlook({ species, lastHeat: heats[0].timestamp, lastBred: bredEvent?.timestamp ?? null })
-    : null
+  const heatRow = {
+    species, lastHeat: heats[0]?.timestamp ?? null, lastBred: bredEvent?.timestamp ?? null,
+    heatStopped: (asset.attributes?.heatStopped as string | undefined) ?? null,
+  }
+  const outlook = heatable && heats.length > 0 ? heatOutlook(heatRow) : null
+  const heatStopped = heatRemindersStopped(heatRow)
+  const [stoppingHeat, setStoppingHeat] = useState(false)
+  const stopHeat = async (stop: boolean) => {
+    setStoppingHeat(true)
+    try {
+      await setHeatStopped(asset.id, stop ? lastHeatEvent(heatRow) : null)
+      onChanged()
+    } finally { setStoppingHeat(false) }
+  }
   const gaps = heatIntervals(heats.map((h) => h.timestamp))
   // From the log list, not `c!.purchaseCost > 0` — a $0 purchase (born on
   // the farm, cost nothing) is a real recorded fact, not the absence of
@@ -292,10 +303,20 @@ export function AssetDetail({
             )}
           </div>
           <p className="hint">
-            {outlook?.kind === 'return'
-              ? `Bred ${shortDate(bredEvent!.timestamp)}. If she doesn't come back into heat around then, she has most likely settled.`
-              : heatSentence(species)}
+            {heatStopped
+              ? 'Reminders are off for her. Recording a heat or a breeding turns them back on.'
+              : outlook?.kind === 'return'
+                ? `Bred ${shortDate(bredEvent!.timestamp)}. If she doesn't come back into heat around then, she has most likely settled.`
+                : outlook
+                  ? `${heatSentence(species)} You'll be reminded every time until she's bred or you stop it.`
+                  : heatSentence(species)}
           </p>
+          {(outlook || heatStopped) && (
+            <button type="button" className="linkish" style={{ marginBottom: '1rem' }}
+              disabled={stoppingHeat} onClick={() => stopHeat(!heatStopped)}>
+              {heatStopped ? 'Turn heat reminders back on' : 'Stop heat reminders'}
+            </button>
+          )}
         </>
       )}
 
@@ -690,6 +711,8 @@ function BredForm({ asset, term, onDone, onClose }: {
         ...(sire ? [{ id: sire, role: 'input' as const }] : []),
       ],
     })
+    // So does breeding her: the return to heat is worth watching for.
+    if (asset.attributes?.heatStopped) await setHeatStopped(asset.id, null)
     onDone()
   }
   const { run, busy, error } = useSave(save)
@@ -762,6 +785,8 @@ function HeatForm({ asset, onDone, onClose, onBred }: {
       notes: notes.trim() || undefined,
       assets: [{ id: asset.id, role: 'subject' as const }],
     })
+    // A new heat starts stopped reminders again, even on the same day.
+    if (asset.attributes?.heatStopped) await setHeatStopped(asset.id, null)
     if (thenBred.current) onBred()
     else onDone()
   }

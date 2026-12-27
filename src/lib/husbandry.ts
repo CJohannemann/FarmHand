@@ -349,12 +349,24 @@ const addDays = (from: Date | string, days: number): Date | null => {
 export const HEAT_LEAD_DAYS = 7
 export const HEAT_GRACE_DAYS = 2
 
+/** Her latest heat or breeding — what a stop applies to. Null with neither. */
+export function lastHeatEvent(row: { lastHeat: string | null; lastBred: string | null }): string | null {
+  const both = [row.lastHeat, row.lastBred].filter((t): t is string => !!t)
+  return both.sort((a, b) => new Date(b).getTime() - new Date(a).getTime())[0] ?? null
+}
+
 /**
- * Heats that went unrecorded are still worth predicting from the last one
- * that was — up to this many cycles on. Past that the record is too old to
- * say anything about her, and a guess built on it would only be noise.
+ * Whether somebody stopped her reminders. `heatStopped` holds the heat or
+ * breeding they were stopped after (lastHeatEvent then), not the moment of
+ * the tap, so a heat or a breeding recorded later starts them again by
+ * itself: stopping says "not this time round", never "not ever".
  */
-export const HEAT_MAX_CYCLES = 3
+export function heatRemindersStopped(
+  row: { lastHeat: string | null; lastBred: string | null; heatStopped?: string | null },
+): boolean {
+  const last = lastHeatEvent(row)
+  return !!row.heatStopped && !!last && new Date(last).getTime() <= new Date(row.heatStopped).getTime()
+}
 
 /**
  * What to watch her for next, from her last recorded heat and her last
@@ -366,17 +378,20 @@ export const HEAT_MAX_CYCLES = 3
  *     nothing more, and her due date takes over.
  *   - 'heat' — not bred since. Her next heat, one cycle after the last,
  *     carried forward a cycle at a time when heats in between weren't
- *     written down (up to HEAT_MAX_CYCLES).
+ *     written down. It keeps coming round until she's bred or somebody
+ *     stops it: an open sow is in heat every three weeks whether or not
+ *     anyone wrote the last one down.
  *
  * null for a species with no cycle (see HEAT_CYCLE), for an animal with
- * neither on record, and once a return-to-heat check has passed.
+ * neither on record, once a return-to-heat check has passed, and when the
+ * reminders were stopped (see heatStopped).
  */
 export function heatOutlook(
-  row: { species: string | null; lastHeat: string | null; lastBred: string | null },
+  row: { species: string | null; lastHeat: string | null; lastBred: string | null; heatStopped?: string | null },
   now: Date = new Date(),
 ): { kind: 'heat' | 'return'; date: Date; days: number; cycle: number } | null {
   const cycle = heatCycleFor(row.species)
-  if (!cycle) return null
+  if (!cycle || heatRemindersStopped(row)) return null
   const heat = row.lastHeat ? new Date(row.lastHeat) : null
   const bred = row.lastBred ? new Date(row.lastBred) : null
   // Bred at that heat counts as bred after it: a heat seen in the evening
@@ -389,13 +404,13 @@ export function heatOutlook(
     return days < -HEAT_GRACE_DAYS ? null : { kind: 'return', date, days, cycle: cycle.days }
   }
   if (!heat) return null
-  for (let k = 1; k <= HEAT_MAX_CYCLES; k++) {
-    const date = addDays(heat, cycle.days * k)
-    if (!date) return null
-    const days = daysUntil(date, now)
-    if (days >= -HEAT_GRACE_DAYS) return { kind: 'heat', date, days, cycle: cycle.days }
-  }
-  return null
+  // The first cycle from that heat that isn't already past its window.
+  const since = daysUntil(now, heat)
+  if (!Number.isFinite(since)) return null
+  const k = Math.max(1, Math.ceil((since - HEAT_GRACE_DAYS) / cycle.days))
+  const date = addDays(heat, cycle.days * k)
+  if (!date) return null
+  return { kind: 'heat', date, days: daysUntil(date, now), cycle: cycle.days }
 }
 
 /** Whether Today should be showing it: inside the days she wants watching. */
