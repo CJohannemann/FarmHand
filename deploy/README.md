@@ -373,6 +373,13 @@ farmhandmanager.com in Safari, tap Share, then **Add to Home Screen**, and
 open it from that icon. Then **Settings › Phone alerts › Turn on alerts**,
 and Allow. Each phone that should get alerts does this once.
 
+Then prove it, on the server: this sends "FarmHand alerts are working" to
+your own farm's phones right away.
+
+```bash
+bash ~/FarmHand/deploy/selfhost/notify.sh --test
+```
+
 ### Afterwards
 
 ```bash

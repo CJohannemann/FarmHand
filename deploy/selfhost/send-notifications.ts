@@ -13,6 +13,7 @@
 //
 //   node --experimental-strip-types send-notifications.ts
 //   node --experimental-strip-types send-notifications.ts --dry-run   # say what would go, send nothing
+//   node --experimental-strip-types send-notifications.ts --test      # one message to your own farm's phones, now
 
 import { execFileSync } from 'node:child_process'
 import { readFileSync } from 'node:fs'
@@ -24,6 +25,7 @@ import { heatAlerts } from '../../src/lib/heatAlerts.ts'
 
 const HERE = dirname(fileURLToPath(import.meta.url))
 const DRY = process.argv.includes('--dry-run')
+const TEST = process.argv.includes('--test')
 
 function loadEnv(path: string): Record<string, string> {
   const env: Record<string, string> = {}
@@ -40,8 +42,40 @@ function psql(sql: string, vars: Record<string, string> = {}): string {
   return execFileSync('docker', args, { cwd: HERE, input: sql, encoding: 'utf8' })
 }
 
+interface Phone { id: string; endpoint: string; p256dh: string; auth: string }
+
+/** Sends one message to these phones, and drops any that are gone. */
+async function sendTo(
+  phones: Phone[], message: { title: string; body: string; tag: string },
+): Promise<{ delivered: number; gone: number; failed: number }> {
+  const payload = JSON.stringify({ ...message, link: '/' })
+  const out = { delivered: 0, gone: 0, failed: 0 }
+  for (const sub of phones) {
+    try {
+      await webpush.sendNotification(
+        { endpoint: sub.endpoint, keys: { p256dh: sub.p256dh, auth: sub.auth } },
+        payload, { TTL: 60 * 60 * 24 },
+      )
+      out.delivered++
+    } catch (err) {
+      const { statusCode: status, body } = err as { statusCode?: number; body?: string }
+      // 404/410: the push service says this phone's subscription is gone
+      // (alerts turned off, app removed from the home screen). Anything
+      // else is left alone, so one bad day doesn't unsubscribe anyone.
+      if (status === 404 || status === 410) {
+        psql(`delete from push_subscription where id = :'id';`, { id: sub.id })
+        out.gone++
+      } else {
+        out.failed++
+        console.error(`push to subscription ${sub.id} failed: ${status ? `${status} ${body ?? ''}`.trim() : (err as Error).message}`)
+      }
+    }
+  }
+  return out
+}
+
 const env = loadEnv(join(HERE, '.env'))
-if (!DRY) {
+if (TEST || !DRY) {
   if (!env.VAPID_PUBLIC_KEY || !env.VAPID_PRIVATE_KEY) {
     console.error('No notification keys in deploy/selfhost/.env yet — run: node generate-vapid-keys.mjs')
     process.exit(1)
@@ -60,6 +94,31 @@ if (!DRY) {
     process.exit(1)
   }
   webpush.setVapidDetails(subject, env.VAPID_PUBLIC_KEY, env.VAPID_PRIVATE_KEY)
+}
+
+// --test: proves the whole way to a phone, without waiting for an animal to
+// be due. Only the phones on the server owner's own farm (the first farm
+// owner, as above) — other farms on this server don't want it. Not noted in
+// push_sent, so it can be run again and never stands in for a real alert.
+if (TEST) {
+  const phones: Phone[] = JSON.parse(psql(`
+    select coalesce(jsonb_agg(jsonb_build_object('id', ps.id, 'endpoint', ps.endpoint, 'p256dh', ps.p256dh, 'auth', ps.auth)), '[]')
+      from push_subscription ps
+      join farm_member fm on fm.user_id = ps.user_id
+     where fm.farm_id = (select farm_id from farm_member where role = 'owner' order by created_at limit 1);`).trim())
+  if (phones.length === 0) {
+    console.log('No phone on your farm has alerts turned on. In FarmHand on the phone: Settings > Phone alerts > Turn on alerts.')
+    process.exit(1)
+  }
+  const { delivered, gone, failed } = await sendTo(phones, {
+    title: 'FarmHand alerts are working',
+    body: 'This is a test. Heats and births coming up will arrive like this.',
+    tag: `test:${Date.now()}`,
+  })
+  if (delivered) console.log(`Test sent to ${delivered} phone${delivered === 1 ? '' : 's'}. It should show up within a minute.`)
+  if (gone) console.log(`${gone} phone${gone === 1 ? ' is' : 's are'} no longer signed up and ${gone === 1 ? 'was' : 'were'} removed. Turn alerts on again there: Settings > Phone alerts.`)
+  if (failed) console.log(`${failed} failed; the reason is above. If it mentions the VAPID key or credentials, turn alerts off and on again on that phone.`)
+  process.exit(delivered > 0 && failed === 0 ? 0 : 1)
 }
 
 // Every animal with a heat or a breeding on record, on a farm where
@@ -115,33 +174,12 @@ for (const alert of due) {
     console.log(`would send: ${alert.title} — ${alert.body}`)
     continue
   }
-  const subs: { id: string; endpoint: string; p256dh: string; auth: string }[] = JSON.parse(psql(`
+  const subs: Phone[] = JSON.parse(psql(`
     select coalesce(jsonb_agg(jsonb_build_object('id', ps.id, 'endpoint', ps.endpoint, 'p256dh', ps.p256dh, 'auth', ps.auth)), '[]')
       from push_subscription ps
       join farm_member fm on fm.user_id = ps.user_id
      where fm.farm_id = :'farm';`, { farm: alert.farmId }).trim())
-
-  const payload = JSON.stringify({ title: alert.title, body: alert.body, link: '/', tag: alert.key })
-  let delivered = 0
-  for (const sub of subs) {
-    try {
-      await webpush.sendNotification(
-        { endpoint: sub.endpoint, keys: { p256dh: sub.p256dh, auth: sub.auth } },
-        payload, { TTL: 60 * 60 * 24 },
-      )
-      delivered++
-    } catch (err) {
-      const status = (err as { statusCode?: number }).statusCode
-      // 404/410: the push service says this phone's subscription is gone
-      // (alerts turned off, app removed from the home screen). Anything
-      // else is left alone, so one bad day doesn't unsubscribe anyone.
-      if (status === 404 || status === 410) {
-        psql(`delete from push_subscription where id = :'id';`, { id: sub.id })
-      } else {
-        console.error(`push to subscription ${sub.id} failed: ${status ?? (err as Error).message}`)
-      }
-    }
-  }
+  const { delivered } = await sendTo(subs, { title: alert.title, body: alert.body, tag: alert.key })
   // Only marked sent once a phone has it: a farm whose only phone failed
   // today gets it tomorrow instead of never.
   if (delivered > 0) {

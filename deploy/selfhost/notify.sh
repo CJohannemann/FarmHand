@@ -6,6 +6,7 @@
 #
 #   bash notify.sh             # send
 #   bash notify.sh --dry-run   # say what would go, send nothing
+#   bash notify.sh --test      # a test message to your own farm's phones, now
 #
 # Run under systemd, PATH won't include an nvm-installed node — the same
 # fallback PropertyManagement's notify.sh uses.
